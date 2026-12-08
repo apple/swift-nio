@@ -62,9 +62,6 @@ map_version() {
     check_line=$1
 
     case "$check_line" in
-        *"(6.1)"*)
-            echo "6.1"
-            ;;
         *"(6.2)"*)
             echo "6.2"
             ;;
@@ -162,7 +159,7 @@ parse_check_for_pr() {
 extract_version_from_check_line() {
     check_line=$1
 
-    # Extract version from job name like "Integration tests / Linux (6.0)" or "X Integration tests / Linux (6.0) in 22m31s (ID 123)"
+    # Extract version from job name like "Integration tests / Linux (6.2)" or "X Integration tests / Linux (6.2) in 22m31s (ID 123)"
     if version=$(map_version "$check_line"); then
         echo "$version"
         return 0

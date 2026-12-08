@@ -55,10 +55,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL Windows)
   # We can only link against the DLL version of the MSVC runtime library for now.
   set(CMAKE_Swift_COMPILE_OPTIONS_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
   set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
-  if(CMAKE_Swift_COMPILER_VERSION VERSION_EQUAL 0.0.0 OR CMAKE_Swift_COMPILER_VERSION VERSION_GREATER_EQUAL 6.2)
-    # We need to set the static library prefix to "lib" so that we can link against the static libraries.
-    set(CMAKE_STATIC_LIBRARY_PREFIX_Swift "lib")
-  endif()
+  # We need to set the static library prefix to "lib" so that we can link against the static libraries.
+  set(CMAKE_STATIC_LIBRARY_PREFIX_Swift "lib")
 endif()
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL Darwin)

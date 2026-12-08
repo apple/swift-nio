@@ -90,7 +90,8 @@ SwiftNIO            | Minimum Swift Version
 `2.76.0 ..< 2.83.0` | 5.9
 `2.83.0 ..< 2.87.0` | 5.10
 `2.87.0 ..< 2.98.0` | 6.0
-`2.98.0 ...`        | 6.1
+`2.98.0 ..< 2.106.0` | 6.1
+`2.106.0 ...`       | 6.2
 
 ### SwiftNIO 1
 SwiftNIO 1 is considered end of life - it is strongly recommended that you move to a newer version.  The Core NIO team does not actively work on this version.  No new features will be added to this version but PRs which fix bugs or security vulnerabilities will be accepted until the end of May 2022.
@@ -320,7 +321,7 @@ have a few prerequisites installed on your system.
 
 ### Linux
 
-- Swift 5.7 or newer from [swift.org/download](https://swift.org/download/#releases). We always recommend to use the latest released version.
+- Swift 6.2 or newer from [swift.org/download](https://swift.org/download/#releases). We always recommend to use the latest released version.
 - netcat (for integration tests only)
 - lsof (for integration tests only)
 - shasum (for integration tests only)

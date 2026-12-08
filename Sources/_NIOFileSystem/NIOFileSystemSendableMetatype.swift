@@ -12,8 +12,4 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if compiler(>=6.2)
 public typealias _NIOFileSystemSendableMetatype = SendableMetatype
-#else
-public typealias _NIOFileSystemSendableMetatype = Any
-#endif
