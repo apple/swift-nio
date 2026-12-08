@@ -343,26 +343,13 @@ extension ChannelPipeline {
         try await self.addHandler(handler, name: name, position: position).get()
     }
 
-    /// Add a `ChannelHandler` to the `ChannelPipeline`.
+    /// Add a ``ChannelHandler`` that is both a ``ChannelInboundHandler`` and a ``ChannelOutboundHandler`` to the
+    /// ``ChannelPipeline``.
     ///
-    /// This overload is chosen for handlers that aren't statically known to be a `ChannelInboundHandler` or a
-    /// `ChannelOutboundHandler`, including `any ChannelHandler & Sendable` values.
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-    @inlinable
-    @preconcurrency
-    public func addHandler<Handler: ChannelHandler & Sendable>(
-        _ handler: Handler,
-        name: String? = nil,
-        position: ChannelPipeline.Position = .last
-    ) async throws {
-        try await self.addHandler(handler, name: name, position: position).get()
-    }
-
-    /// Add a `ChannelHandler` that is both a `ChannelInboundHandler` and a `ChannelOutboundHandler` to the
-    /// `ChannelPipeline`.
-    ///
-    /// Equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
-    /// specialized generic handlers through their specialized implementations.
+    /// - Parameters:
+    ///   - handler: the ``ChannelHandler`` to add
+    ///   - name: the name to use for the ``ChannelHandler`` when it's added. If none is specified it will generate a name.
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @inlinable
     @preconcurrency
@@ -374,10 +361,12 @@ extension ChannelPipeline {
         try await self.addHandler(handler, name: name, position: position).get()
     }
 
-    /// Add a `ChannelInboundHandler` to the `ChannelPipeline`.
+    /// Add a ``ChannelInboundHandler`` to the ``ChannelPipeline``.
     ///
-    /// Equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
-    /// specialized generic handlers through their specialized implementations.
+    /// - Parameters:
+    ///   - handler: the ``ChannelInboundHandler`` to add
+    ///   - name: the name to use for the ``ChannelHandler`` when it's added. If none is specified it will generate a name.
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @inlinable
     @preconcurrency
@@ -389,10 +378,12 @@ extension ChannelPipeline {
         try await self.addHandler(handler, name: name, position: position).get()
     }
 
-    /// Add a `ChannelOutboundHandler` to the `ChannelPipeline`.
+    /// Add a ``ChannelOutboundHandler`` to the ``ChannelPipeline``.
     ///
-    /// Equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
-    /// specialized generic handlers through their specialized implementations.
+    /// - Parameters:
+    ///   - handler: the ``ChannelInboundHandler`` to add
+    ///   - name: the name to use for the ``ChannelHandler`` when it's added. If none is specified it will generate a name.
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @inlinable
     @preconcurrency
