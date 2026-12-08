@@ -169,6 +169,12 @@ public final class ChannelPipeline: ChannelInvoker {
     ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
     /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
     @preconcurrency
+    @available(
+        *,
+        deprecated,
+        message:
+            "Calls pick the generic overloads. Wrap addHandler(_:name:position:) in a closure instead of referencing this overload."
+    )
     // Otherwise it's preferred over the generic overloads below, even for concrete types.
     @_disfavoredOverload
     public func addHandler(
@@ -181,8 +187,28 @@ public final class ChannelPipeline: ChannelInvoker {
 
     /// Add a `ChannelHandler` to the `ChannelPipeline`.
     ///
+    /// This overload is chosen for handlers that aren't statically known to be a `ChannelInboundHandler` or a
+    /// `ChannelOutboundHandler`, including `any ChannelHandler & Sendable` values.
+    ///
+    /// - Parameters:
+    ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified it will generate a name.
+    ///   - handler: the `ChannelHandler` to add
+    ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+    /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) -> EventLoopFuture<Void> {
+        self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: position)
+    }
+
+    /// Add a `ChannelHandler` to the `ChannelPipeline`.
+    ///
     /// This overload is chosen for handlers that are statically known to be both a `ChannelInboundHandler` and a
-    /// `ChannelOutboundHandler`. It's equivalent to the one taking `any ChannelHandler & Sendable`, but allows the
+    /// `ChannelOutboundHandler`. It's equivalent to the overload for any `ChannelHandler`, but allows the
     /// `ChannelPipeline` to call specialized generic handlers through their specialized implementations.
     ///
     /// - Parameters:
@@ -203,7 +229,7 @@ public final class ChannelPipeline: ChannelInvoker {
     /// Add a `ChannelHandler` to the `ChannelPipeline`.
     ///
     /// This overload is chosen for handlers that are statically known to be a `ChannelInboundHandler`. It's
-    /// equivalent to the one taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
     /// specialized generic handlers through their specialized implementations.
     ///
     /// - Parameters:
@@ -226,7 +252,7 @@ public final class ChannelPipeline: ChannelInvoker {
     /// Add a `ChannelHandler` to the `ChannelPipeline`.
     ///
     /// This overload is chosen for handlers that are statically known to be a `ChannelOutboundHandler`. It's
-    /// equivalent to the one taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
     /// specialized generic handlers through their specialized implementations.
     ///
     /// - Parameters:
@@ -1376,6 +1402,12 @@ extension ChannelPipeline {
         ///   - handler: The handler to add.
         ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
         ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+        @available(
+            *,
+            deprecated,
+            message:
+                "Calls pick the generic overloads. Wrap addHandler(_:name:position:) in a closure instead of referencing this overload."
+        )
         // Otherwise it's preferred over the generic overloads below, even for concrete types.
         @_disfavoredOverload
         public func addHandler(
@@ -1389,8 +1421,7 @@ extension ChannelPipeline {
         /// Add a handler to the pipeline.
         ///
         /// This overload is chosen for handlers that aren't statically known to be a `ChannelInboundHandler` or a
-        /// `ChannelOutboundHandler`, including `any ChannelHandler` values. It's equivalent to the one taking
-        /// `any ChannelHandler`.
+        /// `ChannelOutboundHandler`, including `any ChannelHandler` values.
         ///
         /// - Important: This *must* be called on the event loop.
         /// - Parameters:
@@ -1403,16 +1434,13 @@ extension ChannelPipeline {
             name: String? = nil,
             position: ChannelPipeline.SynchronousOperations.Position = .last
         ) throws {
-            // The overload taking `any ChannelHandler` is disfavored, so that the overloads for inbound and outbound
-            // handlers win for concrete types. This one keeps calls with any other handler unambiguous next to the
-            // deprecated, disfavored overload taking a `ChannelPipeline.Position`.
             try self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: position)
         }
 
         /// Add a handler to the pipeline.
         ///
         /// This overload is chosen for handlers that are statically known to be both a `ChannelInboundHandler` and a
-        /// `ChannelOutboundHandler`. It's equivalent to the one taking `any ChannelHandler`, but allows the
+        /// `ChannelOutboundHandler`. It's equivalent to the overload for any `ChannelHandler`, but allows the
         /// `ChannelPipeline` to call specialized generic handlers through their specialized implementations.
         ///
         /// - Important: This *must* be called on the event loop.
@@ -1432,7 +1460,7 @@ extension ChannelPipeline {
         /// Add a handler to the pipeline.
         ///
         /// This overload is chosen for handlers that are statically known to be a `ChannelInboundHandler`. It's
-        /// equivalent to the one taking `any ChannelHandler`, but allows the `ChannelPipeline` to call specialized
+        /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call specialized
         /// generic handlers through their specialized implementations.
         ///
         /// - Important: This *must* be called on the event loop.
@@ -1454,7 +1482,7 @@ extension ChannelPipeline {
         /// Add a handler to the pipeline.
         ///
         /// This overload is chosen for handlers that are statically known to be a `ChannelOutboundHandler`. It's
-        /// equivalent to the one taking `any ChannelHandler`, but allows the `ChannelPipeline` to call specialized
+        /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call specialized
         /// generic handlers through their specialized implementations.
         ///
         /// - Important: This *must* be called on the event loop.

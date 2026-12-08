@@ -110,25 +110,49 @@ struct ChannelPipelineAddHandlerTests {
     }
 
     @Test
-    func existentialOverloadReference() throws {
-        // Calls pick the generic overloads, but the ones taking `any ChannelHandler` can still be referenced.
-        typealias Position = ChannelPipeline.SynchronousOperations.Position
-        func add(
+    @available(*, deprecated, message: "deprecated because it tests deprecated functionality")
+    func existentialOverloadReference() async throws {
+        // Calls pick the generic overloads, but the deprecated ones taking `any ChannelHandler` can still be
+        // referenced.
+        typealias SyncPosition = ChannelPipeline.SynchronousOperations.Position
+        typealias Position = ChannelPipeline.Position
+        func sync(
             _ handler: any ChannelHandler,
-            using addHandler: (any ChannelHandler, String?, Position) throws -> Void
+            using addHandler: (any ChannelHandler, String?, SyncPosition) throws -> Void
         ) throws {
             try addHandler(handler, nil, .last)
         }
+        func future(
+            _ handler: any ChannelHandler & Sendable,
+            using addHandler: (any ChannelHandler & Sendable, String?, Position) -> EventLoopFuture<Void>
+        ) -> EventLoopFuture<Void> {
+            addHandler(handler, nil, .last)
+        }
+        func async(
+            _ handler: any ChannelHandler & Sendable,
+            using addHandler: (any ChannelHandler & Sendable, String?, Position) async throws -> Void
+        ) async throws {
+            try await addHandler(handler, nil, .last)
+        }
 
-        try Self.assertAddHandlerSync(expecting: .inbound) {
-            try add(InboundMarker(), using: $0.syncOperations.addHandler)
-        }
-        try Self.assertAddHandlerSync(expecting: .outbound) {
-            try add(OutboundMarker(), using: $0.syncOperations.addHandler)
-        }
-        try Self.assertAddHandlerSync(expecting: .duplex) {
-            try add(DuplexMarker(), using: $0.syncOperations.addHandler)
-        }
+        try await Self.assertAddHandler(
+            expecting: .inbound,
+            sync: { try sync(InboundMarker(), using: $0.syncOperations.addHandler) },
+            future: { future(InboundMarker(), using: $0.addHandler) },
+            async: { try await async(InboundMarker(), using: $0.addHandler) }
+        )
+        try await Self.assertAddHandler(
+            expecting: .outbound,
+            sync: { try sync(OutboundMarker(), using: $0.syncOperations.addHandler) },
+            future: { future(OutboundMarker(), using: $0.addHandler) },
+            async: { try await async(OutboundMarker(), using: $0.addHandler) }
+        )
+        try await Self.assertAddHandler(
+            expecting: .duplex,
+            sync: { try sync(DuplexMarker(), using: $0.syncOperations.addHandler) },
+            future: { future(DuplexMarker(), using: $0.addHandler) },
+            async: { try await async(DuplexMarker(), using: $0.addHandler) }
+        )
     }
 
     // MARK: Static type weaker than the dynamic one

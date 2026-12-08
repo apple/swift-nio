@@ -327,6 +327,12 @@ extension ChannelOutboundInvoker {
 extension ChannelPipeline {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @preconcurrency
+    @available(
+        *,
+        deprecated,
+        message:
+            "Calls pick the generic overloads. Wrap addHandler(_:name:position:) in a closure instead of referencing this overload."
+    )
     // Otherwise it's preferred over the generic overloads below, even for concrete types.
     @_disfavoredOverload
     public func addHandler(
@@ -337,10 +343,25 @@ extension ChannelPipeline {
         try await self.addHandler(handler, name: name, position: position).get()
     }
 
+    /// Add a `ChannelHandler` to the `ChannelPipeline`.
+    ///
+    /// This overload is chosen for handlers that aren't statically known to be a `ChannelInboundHandler` or a
+    /// `ChannelOutboundHandler`, including `any ChannelHandler & Sendable` values.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) async throws {
+        try await self.addHandler(handler, name: name, position: position).get()
+    }
+
     /// Add a `ChannelHandler` that is both a `ChannelInboundHandler` and a `ChannelOutboundHandler` to the
     /// `ChannelPipeline`.
     ///
-    /// Equivalent to the overload taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// Equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
     /// specialized generic handlers through their specialized implementations.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @inlinable
@@ -355,7 +376,7 @@ extension ChannelPipeline {
 
     /// Add a `ChannelInboundHandler` to the `ChannelPipeline`.
     ///
-    /// Equivalent to the overload taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// Equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
     /// specialized generic handlers through their specialized implementations.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @inlinable
@@ -370,7 +391,7 @@ extension ChannelPipeline {
 
     /// Add a `ChannelOutboundHandler` to the `ChannelPipeline`.
     ///
-    /// Equivalent to the overload taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// Equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
     /// specialized generic handlers through their specialized implementations.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @inlinable
