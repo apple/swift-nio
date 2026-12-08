@@ -95,7 +95,8 @@ public struct AdaptiveRecvByteBufferAllocator: RecvByteBufferAllocator {
     }
 
     public mutating func record(actualReadBytes: Int) -> Bool {
-        precondition(self.nextReceiveBufferSize % 2 == 0)
+        // nextReceiveBufferSize is always a power of 2 (which includes 1), or 0 if `initial` was 0.
+        precondition(self.nextReceiveBufferSize & (self.nextReceiveBufferSize &- 1) == 0)
         precondition(self.nextReceiveBufferSize >= self.minimum)
         precondition(self.nextReceiveBufferSize <= self.maximum)
 
@@ -109,7 +110,8 @@ public struct AdaptiveRecvByteBufferAllocator: RecvByteBufferAllocator {
         let upperBoundCandidate = Int(truncatingIfNeeded: Int64(self.nextReceiveBufferSize) &<< 1)
         let upperBound = upperBoundCandidate <= 0 ? self.nextReceiveBufferSize : upperBoundCandidate
 
-        if actualReadBytes <= lowerBound && lowerBound >= self.minimum {
+        // Never shrink to 0: a zero-sized buffer can't receive anything. This matters when `minimum` is 0.
+        if actualReadBytes <= lowerBound && lowerBound >= self.minimum && lowerBound > 0 {
             if self.decreaseNow {
                 self.nextReceiveBufferSize = lowerBound
                 self.decreaseNow = false
