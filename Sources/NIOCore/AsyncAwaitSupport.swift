@@ -327,8 +327,56 @@ extension ChannelOutboundInvoker {
 extension ChannelPipeline {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @preconcurrency
+    // Otherwise it's preferred over the generic overloads below, even for concrete types.
+    @_disfavoredOverload
     public func addHandler(
         _ handler: ChannelHandler & Sendable,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) async throws {
+        try await self.addHandler(handler, name: name, position: position).get()
+    }
+
+    /// Add a `ChannelHandler` that is both a `ChannelInboundHandler` and a `ChannelOutboundHandler` to the
+    /// `ChannelPipeline`.
+    ///
+    /// Equivalent to the overload taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// specialized generic handlers through their specialized implementations.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelInboundHandler & ChannelOutboundHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) async throws {
+        try await self.addHandler(handler, name: name, position: position).get()
+    }
+
+    /// Add a `ChannelInboundHandler` to the `ChannelPipeline`.
+    ///
+    /// Equivalent to the overload taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// specialized generic handlers through their specialized implementations.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelInboundHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) async throws {
+        try await self.addHandler(handler, name: name, position: position).get()
+    }
+
+    /// Add a `ChannelOutboundHandler` to the `ChannelPipeline`.
+    ///
+    /// Equivalent to the overload taking `any ChannelHandler & Sendable`, but allows the `ChannelPipeline` to call
+    /// specialized generic handlers through their specialized implementations.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelOutboundHandler & Sendable>(
+        _ handler: Handler,
         name: String? = nil,
         position: ChannelPipeline.Position = .last
     ) async throws {
