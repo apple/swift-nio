@@ -55,12 +55,26 @@ public struct NIOTypedHTTPServerUpgradeConfiguration<UpgradeResult: Sendable>: S
     /// to configure handlers that expect HTTP.
     public var notUpgradingCompletionHandler: @Sendable (Channel) -> EventLoopFuture<UpgradeResult>
 
+    /// Amount of time that upgrade has to complete in before the connection is closed.
+    public var upgradeTimeout: TimeAmount?
+
     public init(
         upgraders: [any NIOTypedHTTPServerProtocolUpgrader<UpgradeResult>],
         notUpgradingCompletionHandler: @Sendable @escaping (Channel) -> EventLoopFuture<UpgradeResult>
     ) {
         self.upgraders = upgraders
         self.notUpgradingCompletionHandler = notUpgradingCompletionHandler
+        self.upgradeTimeout = nil
+    }
+
+    public init(
+        upgraders: [any NIOTypedHTTPServerProtocolUpgrader<UpgradeResult>],
+        notUpgradingCompletionHandler: @Sendable @escaping (Channel) -> EventLoopFuture<UpgradeResult>,
+        upgradeTimeout: TimeAmount
+    ) {
+        self.upgraders = upgraders
+        self.notUpgradingCompletionHandler = notUpgradingCompletionHandler
+        self.upgradeTimeout = upgradeTimeout
     }
 }
 
@@ -87,6 +101,8 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
     private let httpEncoder: HTTPResponseEncoder
     private let extraHTTPHandlers: [RemovableChannelHandler]
     private var stateMachine = NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult>()
+    private let upgradeTimeout: TimeAmount?
+    private var timeoutCallback: NIOScheduledCallback?
 
     private var _upgradeResultPromise: EventLoopPromise<UpgradeResult>?
     private var upgradeResultPromise: EventLoopPromise<UpgradeResult> {
@@ -123,12 +139,19 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
         }
         self.upgraders = upgraderMap
         self.notUpgradingCompletionHandler = upgradeConfiguration.notUpgradingCompletionHandler
+        self.upgradeTimeout = upgradeConfiguration.upgradeTimeout
         self.httpEncoder = httpEncoder
         self.extraHTTPHandlers = extraHTTPHandlers
     }
 
     public func handlerAdded(context: ChannelHandlerContext) {
         self._upgradeResultPromise = context.eventLoop.makePromise(of: UpgradeResult.self)
+        if let upgradeTimeout {
+            self.timeoutCallback = try? context.eventLoop.assumeIsolated().scheduleCallback(
+                in: upgradeTimeout,
+                handler: UpgradeDeadline(channelHandler: self, context: context)
+            )
+        }
     }
 
     public func handlerRemoved(context: ChannelHandlerContext) {
@@ -138,6 +161,7 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
         case .none:
             break
         }
+        self.timeoutCallback?.cancel()
     }
 
     public func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -166,6 +190,13 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
                 break
             case .fireInputClosedEvent:
                 context.fireUserInboundEventTriggered(event)
+            }
+
+        case is ChannelShouldQuiesceEvent:
+            switch self.stateMachine.receivedQuiesceEvent() {
+            case .close:
+                context.close(promise: nil)
+                self.upgradeResultPromise.fail(ChannelError.outputClosed)
             }
 
         default:
@@ -449,6 +480,28 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
                 context.fireUserInboundEventTriggered(ChannelEvent.inputClosed)
             }
         }
+    }
+
+    fileprivate func hitDeadline(context: ChannelHandlerContext) {
+        switch self.stateMachine.hitDeadline() {
+        case .close:
+            context.close(promise: nil)
+            // can only reach here if upgradeTimeout is non nil
+            self.upgradeResultPromise.fail(ChannelError.connectTimeout(self.upgradeTimeout!))
+
+        case .doNothing:
+            break
+        }
+    }
+}
+
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+struct UpgradeDeadline<UpgradeResult: Sendable>: NIOScheduledCallbackHandler {
+    let channelHandler: NIOTypedHTTPServerUpgradeHandler<UpgradeResult>
+    let context: ChannelHandlerContext
+
+    func handleScheduledCallback(eventLoop: some EventLoop) {
+        channelHandler.hitDeadline(context: context)
     }
 }
 
