@@ -660,15 +660,14 @@ extension ChannelPipeline.SynchronousOperations {
 
         // The handlers are added one by one with their static types, rather than as an array of existentials, so that
         // the pipeline can call generic handlers like `ByteToMessageHandler<HTTPResponseDecoder>` through their
-        // specialized implementations.
-        var position = position
+        // specialized implementations. Each handler is added after the previous one, which keeps them in order
+        // wherever `position` is.
         try self.addHandler(requestEncoder, position: position)
-        position.advance(past: requestEncoder)
-        try self.addHandler(responseDecoder, position: position)
-        position.advance(past: responseDecoder)
+        try self.addHandler(responseDecoder, position: .after(requestEncoder))
+        var previous: ChannelHandler = responseDecoder
         if let requestHeaderValidator {
-            try self.addHandler(requestHeaderValidator, position: position)
-            position.advance(past: requestHeaderValidator)
+            try self.addHandler(requestHeaderValidator, position: .after(previous))
+            previous = requestHeaderValidator
         }
 
         if let upgrade {
@@ -681,7 +680,7 @@ extension ChannelPipeline.SynchronousOperations {
                 httpHandlers: httpHandlers,
                 upgradeCompletionHandler: upgrade.completionHandler
             )
-            try self.addHandler(upgrader, position: position)
+            try self.addHandler(upgrader, position: .after(previous))
         }
     }
 
@@ -1044,23 +1043,22 @@ extension ChannelPipeline.SynchronousOperations {
 
         // The handlers are added one by one with their static types, rather than as an array of existentials, so that
         // the pipeline can call generic handlers like `ByteToMessageHandler<HTTPRequestDecoder>` through their
-        // specialized implementations.
-        var position = position
+        // specialized implementations. Each handler is added after the previous one, which keeps them in order
+        // wherever `position` is.
         try self.addHandler(responseEncoder, position: position)
-        position.advance(past: responseEncoder)
-        try self.addHandler(requestDecoder, position: position)
-        position.advance(past: requestDecoder)
+        try self.addHandler(requestDecoder, position: .after(responseEncoder))
+        var previous: ChannelHandler = requestDecoder
         if let pipeliningHandler {
-            try self.addHandler(pipeliningHandler, position: position)
-            position.advance(past: pipeliningHandler)
+            try self.addHandler(pipeliningHandler, position: .after(previous))
+            previous = pipeliningHandler
         }
         if let headerValidationHandler {
-            try self.addHandler(headerValidationHandler, position: position)
-            position.advance(past: headerValidationHandler)
+            try self.addHandler(headerValidationHandler, position: .after(previous))
+            previous = headerValidationHandler
         }
         if let errorHandler {
-            try self.addHandler(errorHandler, position: position)
-            position.advance(past: errorHandler)
+            try self.addHandler(errorHandler, position: .after(previous))
+            previous = errorHandler
         }
 
         if let (upgraders, completionHandler) = upgrade {
@@ -1080,22 +1078,7 @@ extension ChannelPipeline.SynchronousOperations {
                 extraHTTPHandlers: extraHTTPHandlers,
                 upgradeCompletionHandler: completionHandler
             )
-            try self.addHandler(upgrader, position: position)
-        }
-    }
-}
-
-extension ChannelPipeline.SynchronousOperations.Position {
-    /// Moves the position past `handler`, which was just added at this position.
-    ///
-    /// Handlers that are each added at the position advanced past the previous one end up in the pipeline in the
-    /// order they were added in.
-    fileprivate mutating func advance(past handler: ChannelHandler) {
-        switch self {
-        case .first, .after:
-            self = .after(handler)
-        case .last, .before:
-            ()
+            try self.addHandler(upgrader, position: .after(previous))
         }
     }
 }
