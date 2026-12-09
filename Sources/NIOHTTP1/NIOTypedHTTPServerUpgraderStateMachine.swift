@@ -167,8 +167,10 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
             }
 
             // Ok, we have a HTTP head. Check if it's an upgrade.
-            let requestedProtocols = head.headers[canonicalForm: "upgrade"].map(String.init)
-            guard requestedProtocols.count > 0 else {
+            guard
+                let requestedProtocols = head.headers.upgradeProtocols(),
+                requestedProtocols.count > 0
+            else {
                 // We have to buffer now since we got the request head but are not upgrading.
                 // The user is configuring the HTTP pipeline now.
                 var buffer = Deque<State.BufferedState>()
@@ -187,7 +189,7 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
 
             return .findUpgrader(
                 head: head,
-                requestedProtocols: requestedProtocols,
+                requestedProtocols: requestedProtocols.map(String.init),
                 allHeaderNames: allHeaderNames,
                 connectionHeader: connectionHeader
             )
