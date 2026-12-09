@@ -257,7 +257,8 @@ extension ByteToMessageDecoder where Self: ~Copyable {
     }
 }
 
-private struct B2MDBuffer {
+@usableFromInline
+internal struct B2MDBuffer {
     /// `B2MDBuffer`'s internal state, either we're already processing a buffer or we're ready to.
     private enum State {
         case processingInProgress
@@ -265,6 +266,7 @@ private struct B2MDBuffer {
     }
 
     /// Can we produce a buffer to be processed right now or not?
+    @usableFromInline
     enum BufferAvailability {
         /// No, because no bytes available
         case nothingAvailable
@@ -275,6 +277,7 @@ private struct B2MDBuffer {
     }
 
     /// Result of a try to process a buffer.
+    @usableFromInline
     enum BufferProcessingResult {
         /// Could not process a buffer because we are already processing one on the same call stack.
         case cannotProcessReentrantly
@@ -286,6 +289,7 @@ private struct B2MDBuffer {
     private var buffers: CircularBuffer<ByteBuffer> = CircularBuffer(initialCapacity: 4)
     private let emptyByteBuffer: ByteBuffer
 
+    @usableFromInline
     init(emptyByteBuffer: ByteBuffer) {
         assert(emptyByteBuffer.readableBytes == 0)
         self.emptyByteBuffer = emptyByteBuffer
@@ -296,6 +300,7 @@ private struct B2MDBuffer {
 extension B2MDBuffer {
     /// Start processing some bytes if possible, if we receive a returned buffer (through `.available(ByteBuffer)`)
     /// we _must_ indicate the processing has finished by calling `finishProcessing`.
+    @usableFromInline
     mutating func startProcessing(allowEmptyBuffer: Bool) -> BufferAvailability {
         switch self.state {
         case .processingInProgress:
@@ -320,6 +325,7 @@ extension B2MDBuffer {
         }
     }
 
+    @usableFromInline
     mutating func finishProcessing(remainder buffer: inout ByteBuffer) {
         assert(self.state == .processingInProgress)
         self.state = .ready
@@ -338,6 +344,7 @@ extension B2MDBuffer {
         }
     }
 
+    @usableFromInline
     mutating func append(buffer: ByteBuffer) {
         if buffer.readableBytes > 0 {
             self.buffers.append(buffer)
@@ -389,7 +396,8 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
     public typealias InboundIn = ByteBuffer
     public typealias InboundOut = Decoder.InboundOut
 
-    private enum DecodeMode {
+    @usableFromInline
+    internal enum DecodeMode {
         /// This is a usual decode, ie. not the last chunk
         case normal
 
@@ -397,7 +405,8 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
         case last
     }
 
-    private enum RemovalState {
+    @usableFromInline
+    internal enum RemovalState {
         /// Not added to any `ChannelPipeline` yet.
         case notAddedToPipeline
 
@@ -416,12 +425,14 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
         case handlerRemovedCalled
     }
 
-    private enum State {
+    @usableFromInline
+    internal enum State {
         case active
         case leftoversNeedProcessing
         case done
         case error(Error)
 
+        @inlinable
         var isError: Bool {
             switch self {
             case .active, .leftoversNeedProcessing, .done:
@@ -431,6 +442,7 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
             }
         }
 
+        @inlinable
         var isFinalState: Bool {
             switch self {
             case .active, .leftoversNeedProcessing:
@@ -440,6 +452,7 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
             }
         }
 
+        @inlinable
         var isActive: Bool {
             switch self {
             case .done, .error, .leftoversNeedProcessing:
@@ -449,6 +462,7 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
             }
         }
 
+        @inlinable
         var isLeftoversNeedProcessing: Bool {
             switch self {
             case .done, .error, .active:
@@ -460,23 +474,31 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
     }
 
     // only `nil` if we're already decoding (ie. we're re-entered)
-    internal private(set) var decoder: Decoder?
-    private let maximumBufferSize: Int?
+    @usableFromInline
+    internal var decoder: Decoder?
+    @usableFromInline
+    internal let maximumBufferSize: Int?
     // queues writes received whilst we're already decoding (re-entrant write)
-    private var queuedWrites = CircularBuffer<NIOAny>(initialCapacity: 1)
+    @usableFromInline
+    internal var queuedWrites = CircularBuffer<NIOAny>(initialCapacity: 1)
     // Delivers a write that was queued because it arrived re-entrantly. Set in the ChannelHandler's write conformance
     // the first time a write arrives re-entrently.
-    private var deliverQueuedWrite: ((inout Decoder, NIOAny) -> Void)?
-    private var state: State = .active {
+    @usableFromInline
+    internal var deliverQueuedWrite: ((inout Decoder, NIOAny) -> Void)?
+    @usableFromInline
+    internal var state: State = .active {
         willSet {
             // we can never leave final states
             assert(!self.state.isFinalState, "illegal state on state set: \(self.state)")
         }
     }
-    private var removalState: RemovalState = .notAddedToPipeline
+    @usableFromInline
+    internal var removalState: RemovalState = .notAddedToPipeline
     // sadly to construct a B2MDBuffer we need an empty ByteBuffer which we can only get from the allocator, so IUO.
-    private var buffer: B2MDBuffer!
-    private var seenEOF: Bool = false
+    @usableFromInline
+    internal var buffer: B2MDBuffer!
+    @usableFromInline
+    internal var seenEOF: Bool = false
 
     /// @see: ByteToMessageHandler.init(_:maximumBufferSize)
     public convenience init(_ decoder: consuming Decoder) {
@@ -517,8 +539,9 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
 
 // MARK: ByteToMessageHandler's Main API
 extension ByteToMessageHandler where Decoder: ~Copyable {
+    @inlinable
     @inline(__always)  // allocations otherwise (reconsider with Swift 5.1)
-    private func withNextBuffer(
+    internal func withNextBuffer(
         allowEmptyBuffer: Bool,
         _ body: (inout Decoder, inout ByteBuffer) throws -> DecodingState
     ) rethrows -> B2MDBuffer.BufferProcessingResult {
@@ -553,7 +576,8 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
         }
     }
 
-    private func processLeftovers(context: ChannelHandlerContext) {
+    @inlinable
+    internal func processLeftovers(context: ChannelHandlerContext) {
         guard self.state.isActive else {
             // we are processing or have already processed the leftovers
             return
@@ -576,7 +600,8 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
     // cheap. Delivering the writes is kept out of line because it force-unwraps an optional closure and takes an
     // `inout` borrow of the optional decoder; inlined here that bloats this function to the point where the empty
     // check itself stops being cheap.
-    private func tryDecodeWrites() {
+    @inlinable
+    internal func tryDecodeWrites() {
         if self.queuedWrites.isEmpty {
             return
         }
@@ -584,7 +609,8 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
     }
 
     @inline(never)
-    private func dequeueWrites() {
+    @usableFromInline
+    internal func dequeueWrites() {
         assert(!self.queuedWrites.isEmpty, "This must be called with a non empty queue")
         // `queuedWrites` is only ever non-empty if we have a delivery function.
         let deliverQueuedWrite = self.deliverQueuedWrite!
@@ -594,7 +620,8 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
         } while self.queuedWrites.count > 0
     }
 
-    private func decodeLoop(
+    @inlinable
+    internal func decodeLoop(
         context: ChannelHandlerContext,
         decodeMode: DecodeMode
     ) throws -> B2MDBuffer.BufferProcessingResult {
@@ -639,6 +666,7 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
 // MARK: ByteToMessageHandler: ChannelInboundHandler
 extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
 
+    @inlinable
     public func handlerAdded(context: ChannelHandlerContext) {
         guard self.removalState == .notAddedToPipeline else {
             preconditionFailure("\(self) got readded to a ChannelPipeline but ByteToMessageHandler is single-use")
@@ -648,6 +676,7 @@ extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
         self.decoder!.decoderAdded(context: context)
     }
 
+    @inlinable
     public func handlerRemoved(context: ChannelHandlerContext) {
         // very likely, the removal state is `.notBeingRemoved` or `.removalCompleted` here but we can't assert it
         // because the pipeline might be torn down during the formal removal process.
@@ -662,6 +691,7 @@ extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
     }
 
     /// Calls `decode` until there is nothing left to decode.
+    @inlinable
     public func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         let buffer = ByteToMessageHandler.unwrapInboundIn(data)
         if case .error(let error) = self.state {
@@ -698,6 +728,7 @@ extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
     }
 
     /// Call `decodeLast` before forward the event through the pipeline.
+    @inlinable
     public func channelInactive(context: ChannelHandlerContext) {
         self.seenEOF = true
 
@@ -706,6 +737,7 @@ extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
         context.fireChannelInactive()
     }
 
+    @inlinable
     public func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
         if event as? ChannelEvent == .some(.inputClosed) {
             self.seenEOF = true
@@ -719,6 +751,7 @@ extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
 extension ByteToMessageHandler: ChannelOutboundHandler, _ChannelOutboundHandler
 where Decoder: WriteObservingByteToMessageDecoder & ~Copyable {
     public typealias OutboundIn = Decoder.OutboundIn
+    @inlinable
     public func write(context: ChannelHandlerContext, data: NIOAny, promise: EventLoopPromise<Void>?) {
         if self.decoder != nil {
             let data = ByteToMessageHandler.unwrapOutboundIn(data)
