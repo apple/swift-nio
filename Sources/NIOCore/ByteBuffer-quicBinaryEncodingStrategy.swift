@@ -81,7 +81,8 @@ extension ByteBuffer {
             }
 
             // Look at the first two bits to work out the length, then read that, mask off the top two bits, and
-            // extend to integer.
+            // extend to integer. The value comes from the peer, so if it doesn't fit `IntegerType` we return nil
+            // without moving the reader index, as for a short read, rather than trapping.
             switch firstByte & 0xC0 {
             case 0x00:
                 // Easy case.
@@ -89,13 +90,31 @@ extension ByteBuffer {
                 return IntegerType(firstByte & ~0xC0)
             case 0x40:
                 // Length is two bytes long, read the next one.
-                return buffer.readInteger(as: UInt16.self).map { IntegerType($0 & ~(0xC0 << 8)) }
+                guard let raw = buffer.getInteger(at: buffer.readerIndex, as: UInt16.self),
+                    let value = IntegerType(exactly: raw & ~(0xC0 << 8))
+                else {
+                    return nil
+                }
+                buffer.moveReaderIndex(forwardBy: 2)
+                return value
             case 0x80:
                 // Length is 4 bytes long.
-                return buffer.readInteger(as: UInt32.self).map { IntegerType($0 & ~(0xC0 << 24)) }
+                guard let raw = buffer.getInteger(at: buffer.readerIndex, as: UInt32.self),
+                    let value = IntegerType(exactly: raw & ~(0xC0 << 24))
+                else {
+                    return nil
+                }
+                buffer.moveReaderIndex(forwardBy: 4)
+                return value
             case 0xC0:
                 // Length is 8 bytes long.
-                return buffer.readInteger(as: UInt64.self).map { IntegerType($0 & ~(0xC0 << 56)) }
+                guard let raw = buffer.getInteger(at: buffer.readerIndex, as: UInt64.self),
+                    let value = IntegerType(exactly: raw & ~(0xC0 << 56))
+                else {
+                    return nil
+                }
+                buffer.moveReaderIndex(forwardBy: 8)
+                return value
             default:
                 fatalError("Unreachable")
             }
