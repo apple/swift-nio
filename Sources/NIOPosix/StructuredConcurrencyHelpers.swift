@@ -32,9 +32,9 @@
 @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
 internal func asyncDo<R>(
     isolation: isolated (any Actor)? = #isolation,
-    _ body: () async throws -> sending R,
+    _ body: () async throws -> R,
     finally: sending @escaping ((any Error)?) async throws -> Void
-) async throws -> sending R {
+) async throws -> R {
     let result: R
     do {
         result = try await body()
