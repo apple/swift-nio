@@ -2442,11 +2442,10 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         XCTAssertEqual(errorCaught.wrappedValue, true)
     }
 
-    /// Test that sending an unfinished upgrade request and closing immediately throws
-    /// an input closed error
+    /// Test that quiesce events work when nothing has been sent on the connection
     func testQuiesceClosesConnection() async throws {
         let errorCaught = UnsafeMutableTransferBox<Bool>(false)
-        let upgrader = SuccessfulUpgrader(forProtocol: "myproto", requiringHeaders: ["kafkaesque"]) { _ in
+        let upgrader = SuccessfulUpgrader(forProtocol: "myproto", requiringHeaders: []) { _ in
         }
         let (_, _, connectedServer) = try setUpTestWithAutoremoval(
             upgraders: [upgrader],
@@ -2466,8 +2465,41 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         XCTAssertEqual(errorCaught.wrappedValue, true)
     }
 
-    /// Test that sending an unfinished upgrade request and closing immediately throws
-    /// an input closed error
+    /// Test that quiesce events work while we are in the middle of upgrading
+    func testQuiesceClosesConnectionDuringUpgrade() async throws {
+        let errorCaught = UnsafeMutableTransferBox<Bool>(false)
+        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgrader = UpgradeDelayer(
+            forProtocol: "myproto",
+            upgradeRequestedPromise: upgradeRequestPromise,
+            eventLoop: Self.eventLoop
+        )
+        defer {
+            upgrader.unblockUpgrade()
+        }
+        let (_, client, connectedServer) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                switch error {
+                case ChannelError.outputClosed:
+                    errorCaught.wrappedValue = true
+                default:
+                    XCTFail("Error: \(error)")
+                }
+            },
+            { _ in }
+        )
+        let request =
+            "OPTIONS * HTTP/1.1\r\nHost: localhost\r\nUpgrade: myproto\r\nConnection: upgrade\r\n\r\n"
+        XCTAssertNoThrow(try client.writeAndFlush(client.allocator.buffer(string: request)).wait())
+        try await upgradeRequestPromise.futureResult.get()
+        connectedServer.pipeline.fireUserInboundEventTriggered(ChannelShouldQuiesceEvent())
+        try await connectedServer.closeFuture.get()
+        XCTAssertEqual(errorCaught.wrappedValue, true)
+    }
+
+    /// Test that idle connections close
     func testIdleTimeoutClosesConnection() async throws {
         let timeoutErrorCaught = UnsafeMutableTransferBox<TimeAmount?>(nil)
         let timeout = TimeAmount.milliseconds(200)
@@ -2490,5 +2522,35 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         )
         try await connectedServer.closeFuture.get()
         XCTAssertEqual(timeoutErrorCaught.wrappedValue, timeout)
+    }
+
+    /// Test that idle connections do not close if we have receive a full upgrade request
+    func testIdleTimeoutDoesNotCloseConnectionDuringUpgrade() async throws {
+        let completedPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgrader = UpgradeDelayer(
+            forProtocol: "myproto",
+            upgradeRequestedPromise: upgradeRequestPromise,
+            eventLoop: Self.eventLoop
+        )
+
+        let (_, client, _) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            upgradeTimeout: .milliseconds(100),
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                completedPromise.fail(error)
+            },
+            { _ in
+                completedPromise.succeed()
+            }
+        )
+        let request =
+            "OPTIONS * HTTP/1.1\r\nHost: localhost\r\nUpgrade: myproto\r\nConnection: upgrade\r\n\r\n"
+        XCTAssertNoThrow(try client.writeAndFlush(client.allocator.buffer(string: request)).wait())
+        try await upgradeRequestPromise.futureResult.get()
+        try await Task.sleep(for: .milliseconds(300))
+        upgrader.unblockUpgrade()
+        try await completedPromise.futureResult.get()
     }
 }
