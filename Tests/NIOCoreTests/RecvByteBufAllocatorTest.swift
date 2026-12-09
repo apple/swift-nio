@@ -134,6 +134,50 @@ final class AdaptiveRecvByteBufferAllocatorTest: XCTestCase {
         XCTAssertEqual(self.adaptive.minimum, 0)
     }
 
+    func testAdaptiveWithMinimumZeroShrinksToOneByteWithoutTrapping() {
+        self.adaptive = AdaptiveRecvByteBufferAllocator(minimum: 0, initial: 1024, maximum: 16 * 1024)
+
+        // Two successive small reads halve the capacity: 1024 -> 512 -> ... -> 2 -> 1.
+        var expectedCapacity = 1024
+        while expectedCapacity > 1 {
+            testActualReadBytes(mayGrow: false, actualReadBytes: 1, expectedCapacity: expectedCapacity)
+            expectedCapacity /= 2
+            testActualReadBytes(mayGrow: false, actualReadBytes: 1, expectedCapacity: expectedCapacity)
+        }
+
+        // A 1 byte buffer is the bottom: even empty reads (e.g. empty datagrams) don't shrink it to 0.
+        for _ in 0..<10 {
+            testActualReadBytes(mayGrow: false, actualReadBytes: 0, expectedCapacity: 1)
+        }
+
+        // And a read that fills it grows it again.
+        testActualReadBytes(mayGrow: true, actualReadBytes: 1, expectedCapacity: 2)
+    }
+
+    func testAdaptiveWithMinimumOneShrinksToOneByteWithoutTrapping() {
+        self.adaptive = AdaptiveRecvByteBufferAllocator(minimum: 1, initial: 4, maximum: 16 * 1024)
+        testActualReadBytes(mayGrow: false, actualReadBytes: 1, expectedCapacity: 4)
+        testActualReadBytes(mayGrow: false, actualReadBytes: 1, expectedCapacity: 2)
+        testActualReadBytes(mayGrow: false, actualReadBytes: 1, expectedCapacity: 2)
+        testActualReadBytes(mayGrow: false, actualReadBytes: 1, expectedCapacity: 1)
+        for _ in 0..<10 {
+            testActualReadBytes(mayGrow: false, actualReadBytes: 0, expectedCapacity: 1)
+        }
+    }
+
+    func testAdaptiveWithInitialOneDoesNotTrap() {
+        self.adaptive = AdaptiveRecvByteBufferAllocator(minimum: 0, initial: 1, maximum: 16 * 1024)
+        XCTAssertEqual(self.adaptive.buffer(allocator: self.allocator).capacity, 1)
+        testActualReadBytes(mayGrow: true, actualReadBytes: 1, expectedCapacity: 2)
+    }
+
+    func testAdaptiveWithInitialZeroDoesNotTrap() {
+        // `initial: 0` gives a zero-sized buffer that never grows. That's unchanged, but it mustn't trap.
+        self.adaptive = AdaptiveRecvByteBufferAllocator(minimum: 0, initial: 0, maximum: 16 * 1024)
+        testActualReadBytes(mayGrow: false, actualReadBytes: 0, expectedCapacity: 0)
+        testActualReadBytes(mayGrow: false, actualReadBytes: 1, expectedCapacity: 0)
+    }
+
     func testAdaptiveRoundsValues() {
         let adaptive = AdaptiveRecvByteBufferAllocator(minimum: 9, initial: 677, maximum: 111111)
         XCTAssertEqual(adaptive.minimum, 8)
