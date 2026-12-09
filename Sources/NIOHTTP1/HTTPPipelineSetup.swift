@@ -650,12 +650,11 @@ extension ChannelPipeline.SynchronousOperations {
     ) throws {
         self.eventLoop.assertInEventLoop()
         let requestEncoder = HTTPRequestEncoder(configuration: encoderConfiguration)
-        let responseDecoder = ByteToMessageHandler(
-            HTTPResponseDecoder(
-                leftOverBytesStrategy: leftOverBytesStrategy,
-                limitConfiguration: decoderLimitConfiguration
-            )
+        let responseDecoder = HTTPResponseDecoder(
+            leftOverBytesStrategy: leftOverBytesStrategy,
+            limitConfiguration: decoderLimitConfiguration
         )
+        let responseDecoderHandler = ByteToMessageHandler(responseDecoder)
         let requestHeaderValidator = enableOutboundHeaderValidation ? NIOHTTPRequestHeadersValidator() : nil
 
         // The handlers are added one by one with their static types, rather than as an array of existentials, so that
@@ -664,15 +663,21 @@ extension ChannelPipeline.SynchronousOperations {
         var position = position
         try self.addHandler(requestEncoder, position: position)
         position.advance(past: requestEncoder)
-        try self.addHandler(responseDecoder, position: position)
-        position.advance(past: responseDecoder)
+        responseDecoder.setParserDelegate()
+        do {
+            try self.addHandler(responseDecoderHandler, position: position)
+        } catch {
+            responseDecoder.clearParserDelegate()
+            throw error
+        }
+        position.advance(past: responseDecoderHandler)
         if let requestHeaderValidator {
             try self.addHandler(requestHeaderValidator, position: position)
             position.advance(past: requestHeaderValidator)
         }
 
         if let upgrade {
-            var httpHandlers: [RemovableChannelHandler] = [requestEncoder, responseDecoder]
+            var httpHandlers: [RemovableChannelHandler] = [requestEncoder, responseDecoderHandler]
             if let requestHeaderValidator {
                 httpHandlers.append(requestHeaderValidator)
             }
@@ -1031,13 +1036,12 @@ extension ChannelPipeline.SynchronousOperations {
         let responseEncoder = HTTPResponseEncoder(configuration: encoderConfiguration)
         // The encoder is outbound-only; the request decoder feeds it each decoded request's method
         // so responses to HEAD/CONNECT are encoded without a body.
-        let requestDecoder = ByteToMessageHandler(
-            HTTPRequestDecoder(
-                leftOverBytesStrategy: upgrade == nil ? .dropBytes : .forwardBytes,
-                limitConfiguration: decoderLimitConfiguration,
-                responseEncoder: responseEncoder
-            )
+        let requestDecoder = HTTPRequestDecoder(
+            leftOverBytesStrategy: upgrade == nil ? .dropBytes : .forwardBytes,
+            limitConfiguration: decoderLimitConfiguration,
+            responseEncoder: responseEncoder
         )
+        let requestDecoderHandler = ByteToMessageHandler(requestDecoder)
         let pipeliningHandler = pipelining ? HTTPServerPipelineHandler() : nil
         let headerValidationHandler = headerValidation ? NIOHTTPResponseHeadersValidator() : nil
         let errorHandler = errorHandling ? HTTPServerProtocolErrorHandler() : nil
@@ -1048,8 +1052,14 @@ extension ChannelPipeline.SynchronousOperations {
         var position = position
         try self.addHandler(responseEncoder, position: position)
         position.advance(past: responseEncoder)
-        try self.addHandler(requestDecoder, position: position)
-        position.advance(past: requestDecoder)
+        requestDecoder.setParserDelegate()
+        do {
+            try self.addHandler(requestDecoderHandler, position: position)
+        } catch {
+            requestDecoder.clearParserDelegate()
+            throw error
+        }
+        position.advance(past: requestDecoderHandler)
         if let pipeliningHandler {
             try self.addHandler(pipeliningHandler, position: position)
             position.advance(past: pipeliningHandler)
@@ -1064,7 +1074,7 @@ extension ChannelPipeline.SynchronousOperations {
         }
 
         if let (upgraders, completionHandler) = upgrade {
-            var extraHTTPHandlers: [RemovableChannelHandler] = [requestDecoder]
+            var extraHTTPHandlers: [RemovableChannelHandler] = [requestDecoderHandler]
             if let pipeliningHandler {
                 extraHTTPHandlers.append(pipeliningHandler)
             }

@@ -810,12 +810,31 @@ public final class HTTPDecoder<In, Out>: ByteToMessageDecoder, HTTPDecoderDelega
     }
 
     public func decoderAdded(context: ChannelHandlerContext) {
-        self.parser.delegate = self
+        if self.parser.delegate == nil {
+            self.parser.delegate = self
+        }
         self.parser.start()
     }
 
     public func decoderRemoved(context: ChannelHandlerContext) {
         self.parser.stop()
+        self.parser.delegate = nil
+    }
+
+    /// Sets `self` as the parser's delegate ahead of `decoderAdded(context:)`.
+    ///
+    /// `decoderAdded(context:)` is only reached through `ByteToMessageHandler`, so the delegate existential it forms
+    /// uses the generic witness table. Callers in this module know the concrete type of the decoder, so if they form it
+    /// here instead, a specialized `HTTPDecoder` is called through its specialized witness table.
+    ///
+    /// This creates a reference cycle between `self` and its parser, which `decoderRemoved(context:)` breaks. If the
+    /// decoder isn't added to a pipeline after all, the caller must break it with `clearParserDelegate()`.
+    internal func setParserDelegate() {
+        self.parser.delegate = self
+    }
+
+    /// Breaks the reference cycle created by `setParserDelegate()` for a decoder that wasn't added to a pipeline.
+    internal func clearParserDelegate() {
         self.parser.delegate = nil
     }
 

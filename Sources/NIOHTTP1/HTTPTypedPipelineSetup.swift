@@ -108,20 +108,26 @@ extension ChannelPipeline.SynchronousOperations {
         let responseEncoder = HTTPResponseEncoder(configuration: configuration.encoderConfiguration)
         // The encoder is outbound-only; the request decoder feeds it each decoded request's method
         // so responses to HEAD/CONNECT are encoded without a body.
-        let requestDecoder = ByteToMessageHandler(
-            HTTPRequestDecoder(
-                leftOverBytesStrategy: .forwardBytes,
-                limitConfiguration: configuration.decoderConfiguration,
-                responseEncoder: responseEncoder
-            )
+        let requestDecoder = HTTPRequestDecoder(
+            leftOverBytesStrategy: .forwardBytes,
+            limitConfiguration: configuration.decoderConfiguration,
+            responseEncoder: responseEncoder
         )
+        let requestDecoderHandler = ByteToMessageHandler(requestDecoder)
 
         var extraHTTPHandlers = [RemovableChannelHandler]()
         extraHTTPHandlers.reserveCapacity(4)
-        extraHTTPHandlers.append(requestDecoder)
+        extraHTTPHandlers.append(requestDecoderHandler)
 
         try self.addHandler(responseEncoder)
-        try self.addHandler(requestDecoder)
+        // See `HTTPDecoder.setParserDelegate()`.
+        requestDecoder.setParserDelegate()
+        do {
+            try self.addHandler(requestDecoderHandler)
+        } catch {
+            requestDecoder.clearParserDelegate()
+            throw error
+        }
 
         if configuration.enablePipelining {
             let pipeliningHandler = HTTPServerPipelineHandler()
@@ -236,19 +242,25 @@ extension ChannelPipeline.SynchronousOperations {
         self.eventLoop.assertInEventLoop()
 
         let requestEncoder = HTTPRequestEncoder(configuration: configuration.encoderConfiguration)
-        let responseDecoder = ByteToMessageHandler(
-            HTTPResponseDecoder(
-                leftOverBytesStrategy: configuration.leftOverBytesStrategy,
-                limitConfiguration: configuration.decoderConfiguration
-            )
+        let responseDecoder = HTTPResponseDecoder(
+            leftOverBytesStrategy: configuration.leftOverBytesStrategy,
+            limitConfiguration: configuration.decoderConfiguration
         )
+        let responseDecoderHandler = ByteToMessageHandler(responseDecoder)
         var httpHandlers = [RemovableChannelHandler]()
         httpHandlers.reserveCapacity(3)
         httpHandlers.append(requestEncoder)
-        httpHandlers.append(responseDecoder)
+        httpHandlers.append(responseDecoderHandler)
 
         try self.addHandler(requestEncoder)
-        try self.addHandler(responseDecoder)
+        // See `HTTPDecoder.setParserDelegate()`.
+        responseDecoder.setParserDelegate()
+        do {
+            try self.addHandler(responseDecoderHandler)
+        } catch {
+            responseDecoder.clearParserDelegate()
+            throw error
+        }
 
         if configuration.enableOutboundHeaderValidation {
             let headerValidationHandler = NIOHTTPRequestHeadersValidator()
