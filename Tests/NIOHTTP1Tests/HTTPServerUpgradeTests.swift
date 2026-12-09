@@ -1714,7 +1714,12 @@ class HTTPServerUpgradeTestCase: XCTestCase {
         XCTAssertNoThrow(try channel.pipeline.syncOperations.removeHandler(handlers.last!).wait())
 
         let head = HTTPServerRequestPart.head(
-            .init(version: .http1_1, method: .GET, uri: "/foo", headers: ["upgrade": "myproto", "Connection": "upgrade"])
+            .init(
+                version: .http1_1,
+                method: .GET,
+                uri: "/foo",
+                headers: ["upgrade": "myproto", "Connection": "upgrade"]
+            )
         )
         XCTAssertNoThrow(try channel.writeInbound(head))
         XCTAssertThrowsError(try channel.writeInbound(HTTPServerRequestPart.end(nil))) { error in
@@ -1763,7 +1768,12 @@ class HTTPServerUpgradeTestCase: XCTestCase {
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(dataRecorder))
 
         let head = HTTPServerRequestPart.head(
-            .init(version: .http1_1, method: .GET, uri: "/foo", headers: ["upgrade": "myproto", "Connection": "upgrade"])
+            .init(
+                version: .http1_1,
+                method: .GET,
+                uri: "/foo",
+                headers: ["upgrade": "myproto", "Connection": "upgrade"]
+            )
         )
         XCTAssertNoThrow(try channel.writeInbound(head))
         XCTAssertThrowsError(try channel.writeInbound(HTTPServerRequestPart.end(nil))) { error in
@@ -1806,7 +1816,12 @@ class HTTPServerUpgradeTestCase: XCTestCase {
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(dataRecorder))
 
         let head = HTTPServerRequestPart.head(
-            .init(version: .http1_1, method: .GET, uri: "/foo", headers: ["upgrade": "myproto", "Connection": "upgrade"])
+            .init(
+                version: .http1_1,
+                method: .GET,
+                uri: "/foo",
+                headers: ["upgrade": "myproto", "Connection": "upgrade"]
+            )
         )
         XCTAssertNoThrow(try channel.writeInbound(head))
         XCTAssertNoThrow(try channel.writeInbound(HTTPServerRequestPart.end(nil)))
