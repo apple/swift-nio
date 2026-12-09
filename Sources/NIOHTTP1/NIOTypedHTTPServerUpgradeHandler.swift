@@ -149,7 +149,7 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
         if let upgradeTimeout {
             self.timeoutCallback = try? context.eventLoop.assumeIsolated().scheduleCallback(
                 in: upgradeTimeout,
-                handler: UpgradeDeadline(channelHandler: self, context: context)
+                handler: UpgradeDeadlineHandler(channelHandler: self, context: context)
             )
         }
     }
@@ -496,7 +496,7 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-struct UpgradeDeadline<UpgradeResult: Sendable>: NIOScheduledCallbackHandler {
+struct UpgradeDeadlineHandler<UpgradeResult: Sendable>: NIOScheduledCallbackHandler {
     let channelHandler: NIOTypedHTTPServerUpgradeHandler<UpgradeResult>
     let context: ChannelHandlerContext
 
