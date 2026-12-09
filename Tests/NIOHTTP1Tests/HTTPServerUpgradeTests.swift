@@ -1793,6 +1793,26 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         upgradeErrorHandler: (@Sendable (Error) -> Void)? = nil,
         _ upgradeCompletionHandler: @escaping UpgradeCompletionHandler
     ) throws -> (Channel, Channel, Channel) {
+        try self.setUpTestWithAutoremoval(
+            pipelining: pipelining,
+            upgraders: upgraders,
+            upgradeTimeout: .seconds(30),
+            extraHandlers: extraHandlers,
+            notUpgradingHandler: notUpgradingHandler,
+            upgradeErrorHandler: upgradeErrorHandler,
+            upgradeCompletionHandler
+        )
+    }
+
+    fileprivate func setUpTestWithAutoremoval(
+        pipelining: Bool = false,
+        upgraders: [any TypedAndUntypedHTTPServerProtocolUpgrader],
+        upgradeTimeout: TimeAmount,
+        extraHandlers: [ChannelHandler & Sendable],
+        notUpgradingHandler: (@Sendable (Channel) -> EventLoopFuture<Bool>)? = nil,
+        upgradeErrorHandler: (@Sendable (Error) -> Void)? = nil,
+        _ upgradeCompletionHandler: @escaping UpgradeCompletionHandler
+    ) throws -> (Channel, Channel, Channel) {
         let connectionChannelPromise = Self.eventLoop.makePromise(of: Channel.self)
         let serverChannelFuture = ServerBootstrap(group: Self.eventLoop)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
@@ -1805,7 +1825,8 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
                             upgraders: upgraders.map { $0 as! any NIOTypedHTTPServerProtocolUpgrader<Bool> },
                             notUpgradingCompletionHandler: {
                                 notUpgradingHandler?($0) ?? $0.eventLoop.makeSucceededFuture(false)
-                            }
+                            },
+                            upgradeTimeout: upgradeTimeout
                         )
                     )
                     configuration.enablePipelining = pipelining
@@ -2419,5 +2440,55 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         try client.close(mode: .output).wait()
         try connectedServer.pipeline.waitForUpgraderToBeRemoved()
         XCTAssertEqual(errorCaught.wrappedValue, true)
+    }
+
+    /// Test that sending an unfinished upgrade request and closing immediately throws
+    /// an input closed error
+    func testQuiesceClosesConnection() async throws {
+        let errorCaught = UnsafeMutableTransferBox<Bool>(false)
+        let upgrader = SuccessfulUpgrader(forProtocol: "myproto", requiringHeaders: ["kafkaesque"]) { _ in
+        }
+        let (_, _, connectedServer) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                switch error {
+                case ChannelError.outputClosed:
+                    errorCaught.wrappedValue = true
+                default:
+                    XCTFail("Error: \(error)")
+                }
+            },
+            { _ in }
+        )
+        connectedServer.pipeline.fireUserInboundEventTriggered(ChannelShouldQuiesceEvent())
+        try await connectedServer.closeFuture.get()
+        XCTAssertEqual(errorCaught.wrappedValue, true)
+    }
+
+    /// Test that sending an unfinished upgrade request and closing immediately throws
+    /// an input closed error
+    func testIdleTimeoutClosesConnection() async throws {
+        let timeoutErrorCaught = UnsafeMutableTransferBox<TimeAmount?>(nil)
+        let timeout = TimeAmount.milliseconds(200)
+
+        let upgrader = SuccessfulUpgrader(forProtocol: "myproto", requiringHeaders: []) { _ in
+        }
+        let (_, _, connectedServer) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            upgradeTimeout: timeout,
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                switch error {
+                case ChannelError.connectTimeout(let timeAmount):
+                    timeoutErrorCaught.wrappedValue = timeAmount
+                default:
+                    XCTFail("Error: \(error)")
+                }
+            },
+            { _ in }
+        )
+        try await connectedServer.closeFuture.get()
+        XCTAssertEqual(timeoutErrorCaught.wrappedValue, timeout)
     }
 }
