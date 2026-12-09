@@ -31,7 +31,7 @@ struct HTTPDecoderParserDelegateTests {
             decoder.setParserDelegate()
             try channel.writeInbound(ByteBuffer(string: "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"))
             #expect(try channel.readInbound(as: HTTPServerRequestPart.self) != nil)
-            _ = try channel.finish(acceptAlreadyClosed: true)
+            _ = try channel.finish()
         }
 
         #expect(isKnownUniquelyReferenced(&decoder))
@@ -45,7 +45,7 @@ struct HTTPDecoderParserDelegateTests {
             let channel = EmbeddedChannel()
             try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(decoder))
             #expect(!isKnownUniquelyReferenced(&decoder))
-            _ = try channel.finish(acceptAlreadyClosed: true)
+            _ = try channel.finish()
         }
 
         #expect(isKnownUniquelyReferenced(&decoder))
