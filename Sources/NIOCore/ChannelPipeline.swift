@@ -181,10 +181,6 @@ public final class ChannelPipeline: ChannelInvoker {
 
     /// Add a `ChannelHandler` to the `ChannelPipeline`.
     ///
-    /// This overload is chosen for handlers that are statically known to be both a `ChannelInboundHandler` and a
-    /// `ChannelOutboundHandler`. It's equivalent to the overload for any `ChannelHandler`, but allows the
-    /// `ChannelPipeline` to call specialized generic handlers through their specialized implementations.
-    ///
     /// - Parameters:
     ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified it will generate a name.
     ///   - handler: the `ChannelHandler` to add
@@ -200,17 +196,13 @@ public final class ChannelPipeline: ChannelInvoker {
         self._addHandler(handler, inbound: handler, outbound: handler, name: name, position: position)
     }
 
-    /// Add a `ChannelHandler` to the `ChannelPipeline`.
-    ///
-    /// This overload is chosen for handlers that are statically known to be a `ChannelInboundHandler`. It's
-    /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
-    /// specialized generic handlers through their specialized implementations.
+    /// Add a ``ChannelInboundHandler`` to the ``ChannelPipeline``.
     ///
     /// - Parameters:
-    ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified it will generate a name.
-    ///   - handler: the `ChannelHandler` to add
-    ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
-    /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
+    ///   - name: the name to use for the ``ChannelInboundHandler`` when it's added. If none is specified it will generate a name.
+    ///   - handler: the ``ChannelInboundHandler`` to add
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+    /// - Returns: the `EventLoopFuture` which will be notified once the ``ChannelInboundHandler`` was added.
     @inlinable
     @preconcurrency
     public func addHandler<Handler: ChannelInboundHandler & Sendable>(
@@ -223,17 +215,13 @@ public final class ChannelPipeline: ChannelInvoker {
         self._addHandler(handler, inbound: handler, outbound: nil, name: name, position: position)
     }
 
-    /// Add a `ChannelHandler` to the `ChannelPipeline`.
-    ///
-    /// This overload is chosen for handlers that are statically known to be a `ChannelOutboundHandler`. It's
-    /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call
-    /// specialized generic handlers through their specialized implementations.
+    /// Add a ``ChannelOutboundHandler`` to the ``ChannelPipeline``.
     ///
     /// - Parameters:
-    ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified it will generate a name.
-    ///   - handler: the `ChannelHandler` to add
-    ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
-    /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
+    ///   - name: the name to use for the ``ChannelOutboundHandler`` when it's added. If none is specified it will generate a name.
+    ///   - handler: the ``ChannelOutboundHandler`` to add
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+    /// - Returns: the `EventLoopFuture` which will be notified once the ``ChannelOutboundHandler`` was added.
     @inlinable
     @preconcurrency
     public func addHandler<Handler: ChannelOutboundHandler & Sendable>(
@@ -246,15 +234,6 @@ public final class ChannelPipeline: ChannelInvoker {
         self._addHandler(handler, inbound: nil, outbound: handler, name: name, position: position)
     }
 
-    /// Add a `ChannelHandler` to the `ChannelPipeline`.
-    ///
-    /// - Parameters:
-    ///   - handler: the `ChannelHandler` to add
-    ///   - inbound: `handler` as a `_ChannelInboundHandler`, if that's statically known. If `nil`, `handler` is cast.
-    ///   - outbound: `handler` as a `_ChannelOutboundHandler`, if that's statically known. If `nil`, `handler` is cast.
-    ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified it will generate a name.
-    ///   - position: The position in the `ChannelPipeline` to add `handler`.
-    /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
     @usableFromInline
     internal func _addHandler(
         _ handler: ChannelHandler & Sendable,
@@ -1391,15 +1370,16 @@ extension ChannelPipeline {
         /// This overload is chosen for handlers that aren't statically known to be a `ChannelInboundHandler` or a
         /// `ChannelOutboundHandler`, including `any ChannelHandler` values.
         ///
+        /// Without this overload, such handlers would pick one of the two disfavored overloads taking
+        /// `any ChannelHandler`. Those only differ in the type of `position`, so calls that leave it at its default, or
+        /// pass `.first`, `.before` or `.after`, would be ambiguous. Not being disfavored, this overload wins over both
+        /// of them, and loses to the more specialized ones below.
+        ///
         /// - Important: This *must* be called on the event loop.
         /// - Parameters:
         ///   - handler: The handler to add.
         ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
         ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
-        // Without this overload, such handlers would pick one of the two disfavored overloads taking
-        // `any ChannelHandler`. Those only differ in the type of `position`, so calls that leave it at its default, or
-        // pass `.first`, `.before` or `.after`, would be ambiguous. Not being disfavored, this overload wins over both
-        // of them, and loses to the more specialized ones below.
         @inlinable
         public func addHandler<Handler: ChannelHandler>(
             _ handler: Handler,
@@ -1409,17 +1389,13 @@ extension ChannelPipeline {
             try self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: position)
         }
 
-        /// Add a handler to the pipeline.
-        ///
-        /// This overload is chosen for handlers that are statically known to be both a `ChannelInboundHandler` and a
-        /// `ChannelOutboundHandler`. It's equivalent to the overload for any `ChannelHandler`, but allows the
-        /// `ChannelPipeline` to call specialized generic handlers through their specialized implementations.
+        /// Add a ``ChannelInboundHandler`` & ``ChannelOutboundHandler`` to the pipeline.
         ///
         /// - Important: This *must* be called on the event loop.
         /// - Parameters:
         ///   - handler: The handler to add.
-        ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
-        ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+        ///   - name: The name to use for the `handler` when it's added. If no name is specified the one will be generated.
+        ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
         @inlinable
         public func addHandler<Handler: ChannelInboundHandler & ChannelOutboundHandler>(
             _ handler: Handler,
@@ -1429,16 +1405,12 @@ extension ChannelPipeline {
             try self._addHandler(handler, inbound: handler, outbound: handler, name: name, position: position)
         }
 
-        /// Add a handler to the pipeline.
-        ///
-        /// This overload is chosen for handlers that are statically known to be a `ChannelInboundHandler`. It's
-        /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call specialized
-        /// generic handlers through their specialized implementations.
+        /// Add a ``ChannelInboundHandler`` to the pipeline.
         ///
         /// - Important: This *must* be called on the event loop.
         /// - Parameters:
         ///   - handler: The handler to add.
-        ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
+        ///   - name: The name to use for the `handler` when it's added. If no name is specified the one will be generated.
         ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
         @inlinable
         public func addHandler<Handler: ChannelInboundHandler>(
@@ -1451,16 +1423,12 @@ extension ChannelPipeline {
             try self._addHandler(handler, inbound: handler, outbound: nil, name: name, position: position)
         }
 
-        /// Add a handler to the pipeline.
-        ///
-        /// This overload is chosen for handlers that are statically known to be a `ChannelOutboundHandler`. It's
-        /// equivalent to the overload for any `ChannelHandler`, but allows the `ChannelPipeline` to call specialized
-        /// generic handlers through their specialized implementations.
+        /// Add a ``ChannelOutboundHandler`` to the pipeline.
         ///
         /// - Important: This *must* be called on the event loop.
         /// - Parameters:
         ///   - handler: The handler to add.
-        ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
+        ///   - name: The name to use for the `handler` when it's added. If no name is specified the one will be generated.
         ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
         @inlinable
         public func addHandler<Handler: ChannelOutboundHandler>(
@@ -1473,17 +1441,6 @@ extension ChannelPipeline {
             try self._addHandler(handler, inbound: nil, outbound: handler, name: name, position: position)
         }
 
-        /// Add a handler to the pipeline.
-        ///
-        /// - Important: This *must* be called on the event loop.
-        /// - Parameters:
-        ///   - handler: The handler to add.
-        ///   - inbound: `handler` as a `_ChannelInboundHandler`, if that's statically known. If `nil`, `handler` is
-        ///     cast.
-        ///   - outbound: `handler` as a `_ChannelOutboundHandler`, if that's statically known. If `nil`, `handler` is
-        ///     cast.
-        ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
-        ///   - position: The position in the `ChannelPipeline` to add `handler`.
         @usableFromInline
         internal func _addHandler(
             _ handler: ChannelHandler,
