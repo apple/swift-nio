@@ -169,36 +169,10 @@ public final class ChannelPipeline: ChannelInvoker {
     ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
     /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
     @preconcurrency
-    @available(
-        *,
-        deprecated,
-        message:
-            "Calls pick the generic overloads. Wrap addHandler(_:name:position:) in a closure instead of referencing this overload."
-    )
     // Otherwise it's preferred over the generic overloads below, even for concrete types.
     @_disfavoredOverload
     public func addHandler(
         _ handler: ChannelHandler & Sendable,
-        name: String? = nil,
-        position: ChannelPipeline.Position = .last
-    ) -> EventLoopFuture<Void> {
-        self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: position)
-    }
-
-    /// Add a `ChannelHandler` to the `ChannelPipeline`.
-    ///
-    /// This overload is chosen for handlers that aren't statically known to be a `ChannelInboundHandler` or a
-    /// `ChannelOutboundHandler`, including `any ChannelHandler & Sendable` values.
-    ///
-    /// - Parameters:
-    ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified it will generate a name.
-    ///   - handler: the `ChannelHandler` to add
-    ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
-    /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
-    @inlinable
-    @preconcurrency
-    public func addHandler<Handler: ChannelHandler & Sendable>(
-        _ handler: Handler,
         name: String? = nil,
         position: ChannelPipeline.Position = .last
     ) -> EventLoopFuture<Void> {
@@ -1402,12 +1376,6 @@ extension ChannelPipeline {
         ///   - handler: The handler to add.
         ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
         ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
-        @available(
-            *,
-            deprecated,
-            message:
-                "Calls pick the generic overloads. Wrap addHandler(_:name:position:) in a closure instead of referencing this overload."
-        )
         // Otherwise it's preferred over the generic overloads below, even for concrete types.
         @_disfavoredOverload
         public func addHandler(
@@ -1428,6 +1396,10 @@ extension ChannelPipeline {
         ///   - handler: The handler to add.
         ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
         ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+        // Without this overload, such handlers would pick one of the two disfavored overloads taking
+        // `any ChannelHandler`. Those only differ in the type of `position`, so calls that leave it at its default, or
+        // pass `.first`, `.before` or `.after`, would be ambiguous. Not being disfavored, this overload wins over both
+        // of them, and loses to the more specialized ones below.
         @inlinable
         public func addHandler<Handler: ChannelHandler>(
             _ handler: Handler,

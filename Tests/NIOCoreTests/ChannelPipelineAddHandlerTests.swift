@@ -82,6 +82,9 @@ struct ChannelPipelineAddHandlerTests {
         try Self.assertAddHandlerSync(expecting: .outbound) { try $0.syncOperations.addHandler(outboundHandler) }
         let duplexHandler: any ChannelHandler = DuplexMarker()
         try Self.assertAddHandlerSync(expecting: .duplex) { try $0.syncOperations.addHandler(duplexHandler) }
+        try Self.assertAddHandlerSync(expecting: .duplex) {
+            try $0.syncOperations.addHandler(duplexHandler, position: .first)
+        }
     }
 
     @Test
@@ -110,10 +113,8 @@ struct ChannelPipelineAddHandlerTests {
     }
 
     @Test
-    @available(*, deprecated, message: "deprecated because it tests deprecated functionality")
     func existentialOverloadReference() async throws {
-        // Calls pick the generic overloads, but the deprecated ones taking `any ChannelHandler` can still be
-        // referenced.
+        // The disfavored overloads taking `any ChannelHandler` can still be referenced.
         typealias SyncPosition = ChannelPipeline.SynchronousOperations.Position
         typealias Position = ChannelPipeline.Position
         func sync(

@@ -327,12 +327,6 @@ extension ChannelOutboundInvoker {
 extension ChannelPipeline {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @preconcurrency
-    @available(
-        *,
-        deprecated,
-        message:
-            "Calls pick the generic overloads. Wrap addHandler(_:name:position:) in a closure instead of referencing this overload."
-    )
     // Otherwise it's preferred over the generic overloads below, even for concrete types.
     @_disfavoredOverload
     public func addHandler(
@@ -381,7 +375,7 @@ extension ChannelPipeline {
     /// Add a ``ChannelOutboundHandler`` to the ``ChannelPipeline``.
     ///
     /// - Parameters:
-    ///   - handler: the ``ChannelInboundHandler`` to add
+    ///   - handler: the ``ChannelOutboundHandler`` to add
     ///   - name: the name to use for the ``ChannelHandler`` when it's added. If none is specified it will generate a name.
     ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
