@@ -18,18 +18,17 @@ import Testing
 
 @testable import NIOHTTP1
 
-/// `setParserDelegate()` creates a reference cycle between the decoder and its parser. These tests check that it is
-/// broken, by checking that the decoder is uniquely referenced again.
+/// A decoder in a pipeline is in a reference cycle with its parser, which `decoderRemoved` breaks. These tests check
+/// that it is broken, by checking that the decoder is uniquely referenced again.
 struct HTTPDecoderParserDelegateTests {
     @Test
-    func removingTheDecoderBreaksTheCycle() throws {
+    func removingTheDecoderBreaksTheCycleAfterSetParserDelegate() throws {
         var decoder = HTTPRequestDecoder()
-        decoder.setParserDelegate()
-        #expect(!isKnownUniquelyReferenced(&decoder))
 
         do {
             let channel = EmbeddedChannel()
             try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(decoder))
+            decoder.setParserDelegate()
             try channel.writeInbound(ByteBuffer(string: "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"))
             #expect(try channel.readInbound(as: HTTPServerRequestPart.self) != nil)
             _ = try channel.finish(acceptAlreadyClosed: true)
@@ -39,18 +38,7 @@ struct HTTPDecoderParserDelegateTests {
     }
 
     @Test
-    func clearingBreaksTheCycleOfADecoderThatWasNotAdded() {
-        var decoder = HTTPResponseDecoder()
-        decoder.setParserDelegate()
-        #expect(!isKnownUniquelyReferenced(&decoder))
-
-        decoder.clearParserDelegate()
-
-        #expect(isKnownUniquelyReferenced(&decoder))
-    }
-
-    @Test
-    func decoderWithoutPresetDelegateIsReleased() throws {
+    func removingTheDecoderBreaksTheCycle() throws {
         var decoder = HTTPRequestDecoder()
 
         do {

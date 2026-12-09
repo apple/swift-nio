@@ -663,13 +663,9 @@ extension ChannelPipeline.SynchronousOperations {
         var position = position
         try self.addHandler(requestEncoder, position: position)
         position.advance(past: requestEncoder)
+        try self.addHandler(responseDecoderHandler, position: position)
+        // See `HTTPDecoder.setParserDelegate()`.
         responseDecoder.setParserDelegate()
-        do {
-            try self.addHandler(responseDecoderHandler, position: position)
-        } catch {
-            responseDecoder.clearParserDelegate()
-            throw error
-        }
         position.advance(past: responseDecoderHandler)
         if let requestHeaderValidator {
             try self.addHandler(requestHeaderValidator, position: position)
@@ -1052,13 +1048,9 @@ extension ChannelPipeline.SynchronousOperations {
         var position = position
         try self.addHandler(responseEncoder, position: position)
         position.advance(past: responseEncoder)
+        try self.addHandler(requestDecoderHandler, position: position)
+        // See `HTTPDecoder.setParserDelegate()`.
         requestDecoder.setParserDelegate()
-        do {
-            try self.addHandler(requestDecoderHandler, position: position)
-        } catch {
-            requestDecoder.clearParserDelegate()
-            throw error
-        }
         position.advance(past: requestDecoderHandler)
         if let pipeliningHandler {
             try self.addHandler(pipeliningHandler, position: position)

@@ -608,8 +608,8 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
         self.dequeueWrites()
     }
 
+    @inlinable
     @inline(never)
-    @usableFromInline
     internal func dequeueWrites() {
         assert(!self.queuedWrites.isEmpty, "This must be called with a non empty queue")
         // `queuedWrites` is only ever non-empty if we have a delivery function.

@@ -120,14 +120,9 @@ extension ChannelPipeline.SynchronousOperations {
         extraHTTPHandlers.append(requestDecoderHandler)
 
         try self.addHandler(responseEncoder)
+        try self.addHandler(requestDecoderHandler)
         // See `HTTPDecoder.setParserDelegate()`.
         requestDecoder.setParserDelegate()
-        do {
-            try self.addHandler(requestDecoderHandler)
-        } catch {
-            requestDecoder.clearParserDelegate()
-            throw error
-        }
 
         if configuration.enablePipelining {
             let pipeliningHandler = HTTPServerPipelineHandler()
@@ -253,14 +248,9 @@ extension ChannelPipeline.SynchronousOperations {
         httpHandlers.append(responseDecoderHandler)
 
         try self.addHandler(requestEncoder)
+        try self.addHandler(responseDecoderHandler)
         // See `HTTPDecoder.setParserDelegate()`.
         responseDecoder.setParserDelegate()
-        do {
-            try self.addHandler(responseDecoderHandler)
-        } catch {
-            responseDecoder.clearParserDelegate()
-            throw error
-        }
 
         if configuration.enableOutboundHeaderValidation {
             let headerValidationHandler = NIOHTTPRequestHeadersValidator()

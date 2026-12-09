@@ -810,9 +810,7 @@ public final class HTTPDecoder<In, Out>: ByteToMessageDecoder, HTTPDecoderDelega
     }
 
     public func decoderAdded(context: ChannelHandlerContext) {
-        if self.parser.delegate == nil {
-            self.parser.delegate = self
-        }
+        self.parser.delegate = self
         self.parser.start()
     }
 
@@ -821,21 +819,18 @@ public final class HTTPDecoder<In, Out>: ByteToMessageDecoder, HTTPDecoderDelega
         self.parser.delegate = nil
     }
 
-    /// Sets `self` as the parser's delegate ahead of `decoderAdded(context:)`.
+    /// Replaces the parser's delegate that `decoderAdded(context:)` set with `self`, formed here.
     ///
     /// `decoderAdded(context:)` is only reached through `ByteToMessageHandler`, so the delegate existential it forms
     /// uses the generic witness table. Callers in this module know the concrete type of the decoder, so if they form it
-    /// here instead, a specialized `HTTPDecoder` is called through its specialized witness table.
+    /// here instead, a specialized `HTTPDecoder` is called through its specialized witness table. This can go once the
+    /// compiler specializes nested existentials itself (swiftlang/swift#93963).
     ///
-    /// This creates a reference cycle between `self` and its parser, which `decoderRemoved(context:)` breaks. If the
-    /// decoder isn't added to a pipeline after all, the caller must break it with `clearParserDelegate()`.
+    /// Must only be called once the decoder has been added to a pipeline, so that `decoderRemoved(context:)` breaks the
+    /// reference cycle between `self` and its parser.
     internal func setParserDelegate() {
+        assert(self.parser.delegate != nil, "setParserDelegate() called on a decoder that isn't in a pipeline")
         self.parser.delegate = self
-    }
-
-    /// Breaks the reference cycle created by `setParserDelegate()` for a decoder that wasn't added to a pipeline.
-    internal func clearParserDelegate() {
-        self.parser.delegate = nil
     }
 
     private func feedEOF(context: ChannelHandlerContext) throws {
