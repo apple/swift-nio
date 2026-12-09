@@ -169,22 +169,96 @@ public final class ChannelPipeline: ChannelInvoker {
     ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
     /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
     @preconcurrency
+    // Otherwise it's preferred over the generic overloads below, even for concrete types.
+    @_disfavoredOverload
     public func addHandler(
         _ handler: ChannelHandler & Sendable,
         name: String? = nil,
         position: ChannelPipeline.Position = .last
+    ) -> EventLoopFuture<Void> {
+        self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: position)
+    }
+
+    /// Add a `ChannelHandler` to the `ChannelPipeline`.
+    ///
+    /// - Parameters:
+    ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified it will generate a name.
+    ///   - handler: the `ChannelHandler` to add
+    ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+    /// - Returns: the `EventLoopFuture` which will be notified once the `ChannelHandler` was added.
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelInboundHandler & ChannelOutboundHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) -> EventLoopFuture<Void> {
+        self._addHandler(handler, inbound: handler, outbound: handler, name: name, position: position)
+    }
+
+    /// Add a ``ChannelInboundHandler`` to the ``ChannelPipeline``.
+    ///
+    /// - Parameters:
+    ///   - name: the name to use for the ``ChannelInboundHandler`` when it's added. If none is specified it will generate a name.
+    ///   - handler: the ``ChannelInboundHandler`` to add
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+    /// - Returns: the `EventLoopFuture` which will be notified once the ``ChannelInboundHandler`` was added.
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelInboundHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) -> EventLoopFuture<Void> {
+        // `handler` may still be a `ChannelOutboundHandler` dynamically (e.g. a subclass), so `outbound` is left to
+        // the pipeline to check.
+        self._addHandler(handler, inbound: handler, outbound: nil, name: name, position: position)
+    }
+
+    /// Add a ``ChannelOutboundHandler`` to the ``ChannelPipeline``.
+    ///
+    /// - Parameters:
+    ///   - name: the name to use for the ``ChannelOutboundHandler`` when it's added. If none is specified it will generate a name.
+    ///   - handler: the ``ChannelOutboundHandler`` to add
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+    /// - Returns: the `EventLoopFuture` which will be notified once the ``ChannelOutboundHandler`` was added.
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelOutboundHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) -> EventLoopFuture<Void> {
+        // `handler` may still be a `ChannelInboundHandler` dynamically (e.g. a subclass), so `inbound` is left to
+        // the pipeline to check.
+        self._addHandler(handler, inbound: nil, outbound: handler, name: name, position: position)
+    }
+
+    @usableFromInline
+    internal func _addHandler(
+        _ handler: ChannelHandler & Sendable,
+        inbound: (any _ChannelInboundHandler & Sendable)?,
+        outbound: (any _ChannelOutboundHandler & Sendable)?,
+        name: String?,
+        position: ChannelPipeline.Position
     ) -> EventLoopFuture<Void> {
         let future: EventLoopFuture<Void>
 
         if self.eventLoop.inEventLoop {
             let syncPosition = ChannelPipeline.SynchronousOperations.Position(position)
             future = self.eventLoop.makeCompletedFuture(
-                self.addHandlerSync(handler, name: name, position: syncPosition)
+                self.addHandlerSync(handler, inbound: inbound, outbound: outbound, name: name, position: syncPosition)
             )
         } else {
             future = self.eventLoop.submit {
                 let syncPosition = ChannelPipeline.SynchronousOperations.Position(position)
-                try self.addHandlerSync(handler, name: name, position: syncPosition).get()
+                try self.addHandlerSync(
+                    handler,
+                    inbound: inbound,
+                    outbound: outbound,
+                    name: name,
+                    position: syncPosition
+                ).get()
             }
         }
 
@@ -195,15 +269,23 @@ public final class ChannelPipeline: ChannelInvoker {
     ///
     /// May only be called from on the event loop.
     ///
+    /// The `ChannelHandlerContext` calls `handler` through `inbound` and `outbound`. The public `addHandler` methods
+    /// form them where the type of `handler` is statically known, so that a specialized generic handler is called
+    /// through its specialized witness tables. A runtime cast would always produce the unspecialized ones.
+    ///
     /// - Parameters:
     ///   - handler: the `ChannelHandler` to add
+    ///   - inbound: `handler` as a `_ChannelInboundHandler`, if that's statically known. If `nil`, `handler` is cast.
+    ///   - outbound: `handler` as a `_ChannelOutboundHandler`, if that's statically known. If `nil`, `handler` is cast.
     ///   - name: the name to use for the `ChannelHandler` when it's added. If none is specified a name will be generated.
-    ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+    ///   - position: The position in the `ChannelPipeline` to add `handler`.
     /// - Returns: the result of adding this handler - either success or failure with an error code if this could not be completed.
     fileprivate func addHandlerSync(
         _ handler: ChannelHandler,
-        name: String? = nil,
-        position: ChannelPipeline.SynchronousOperations.Position = .last
+        inbound: _ChannelInboundHandler?,
+        outbound: _ChannelOutboundHandler?,
+        name: String?,
+        position: ChannelPipeline.SynchronousOperations.Position
     ) -> Result<Void, Error> {
         self.eventLoop.assertInEventLoop()
 
@@ -211,32 +293,41 @@ public final class ChannelPipeline: ChannelInvoker {
             return .failure(ChannelError._ioOnClosedChannel)
         }
 
+        // Cast what isn't statically known. This behaves the same, but calls generic handlers through their
+        // unspecialized witness tables.
+        let inbound = inbound ?? (handler as? _ChannelInboundHandler)
+        let outbound = outbound ?? (handler as? _ChannelOutboundHandler)
+
         switch position {
         case .first:
             return self.add0(
                 name: name,
-                handler: handler,
+                inbound: inbound,
+                outbound: outbound,
                 relativeContext: head!,
                 operation: self.add0(context:after:)
             )
         case .last:
             return self.add0(
                 name: name,
-                handler: handler,
+                inbound: inbound,
+                outbound: outbound,
                 relativeContext: tail!,
                 operation: self.add0(context:before:)
             )
         case .before(let beforeHandler):
             return self.add0(
                 name: name,
-                handler: handler,
+                inbound: inbound,
+                outbound: outbound,
                 relativeHandler: beforeHandler,
                 operation: self.add0(context:before:)
             )
         case .after(let afterHandler):
             return self.add0(
                 name: name,
-                handler: handler,
+                inbound: inbound,
+                outbound: outbound,
                 relativeHandler: afterHandler,
                 operation: self.add0(context:after:)
             )
@@ -254,14 +345,16 @@ public final class ChannelPipeline: ChannelInvoker {
     /// - Parameters:
     ///   - name: The name to use for the `ChannelHandler` when its added. If none is specified, a name will be
     ///         automatically generated.
-    ///   - handler: The `ChannelHandler` to add.
+    ///   - inbound: The `ChannelHandler` to add, if it's a `_ChannelInboundHandler`.
+    ///   - outbound: The `ChannelHandler` to add, if it's a `_ChannelOutboundHandler`.
     ///   - relativeHandler: The `ChannelHandler` already in the `ChannelPipeline` that `handler` will be
     ///         inserted relative to.
     ///   - operation: A callback that will insert `handler` relative to `relativeHandler`.
     /// - Returns: the result of adding this handler - either success or failure with an error code if this could not be completed.
     private func add0(
         name: String?,
-        handler: ChannelHandler,
+        inbound: _ChannelInboundHandler?,
+        outbound: _ChannelOutboundHandler?,
         relativeHandler: ChannelHandler,
         operation: (ChannelHandlerContext, ChannelHandlerContext) -> Void
     ) -> Result<Void, Error> {
@@ -274,7 +367,13 @@ public final class ChannelPipeline: ChannelInvoker {
             return .failure(ChannelPipelineError.notFound)
         }
 
-        return self.add0(name: name, handler: handler, relativeContext: context, operation: operation)
+        return self.add0(
+            name: name,
+            inbound: inbound,
+            outbound: outbound,
+            relativeContext: context,
+            operation: operation
+        )
     }
 
     /// Synchronously add a `ChannelHandler` to the pipeline, relative to a `ChannelHandlerContext`,
@@ -288,14 +387,16 @@ public final class ChannelPipeline: ChannelInvoker {
     /// - Parameters:
     ///   - name: The name to use for the `ChannelHandler` when its added. If none is specified, a name will be
     ///         automatically generated.
-    ///   - handler: The `ChannelHandler` to add.
+    ///   - inbound: The `ChannelHandler` to add, if it's a `_ChannelInboundHandler`.
+    ///   - outbound: The `ChannelHandler` to add, if it's a `_ChannelOutboundHandler`.
     ///   - relativeContext: The `ChannelHandlerContext` already in the `ChannelPipeline` that `handler` will be
     ///         inserted relative to.
     ///   - operation: A callback that will insert `handler` relative to `relativeHandler`.
     /// - Returns: the result of adding this handler - either success or failure with an error code if this could not be completed.
     private func add0(
         name: String?,
-        handler: ChannelHandler,
+        inbound: _ChannelInboundHandler?,
+        outbound: _ChannelOutboundHandler?,
         relativeContext: ChannelHandlerContext,
         operation: (ChannelHandlerContext, ChannelHandlerContext) -> Void
     ) -> Result<Void, Error> {
@@ -305,7 +406,12 @@ public final class ChannelPipeline: ChannelInvoker {
             return .failure(ChannelError._ioOnClosedChannel)
         }
 
-        let context = ChannelHandlerContext(name: name ?? nextName(), handler: handler, pipeline: self)
+        let context = ChannelHandlerContext(
+            name: name ?? self.nextName(),
+            inboundHandler: inbound,
+            outboundHandler: outbound,
+            pipeline: self
+        )
         operation(context, relativeContext)
 
         context.invokeHandlerAdded()
@@ -1063,12 +1169,14 @@ public final class ChannelPipeline: ChannelInvoker {
 
         self.head = ChannelHandlerContext(
             name: HeadChannelHandler.name,
-            handler: HeadChannelHandler.sharedInstance,
+            inboundHandler: nil,
+            outboundHandler: HeadChannelHandler.sharedInstance,
             pipeline: self
         )
         self.tail = ChannelHandlerContext(
             name: TailChannelHandler.name,
-            handler: TailChannelHandler.sharedInstance,
+            inboundHandler: TailChannelHandler.sharedInstance,
+            outboundHandler: nil,
             pipeline: self
         )
         self.head?.next = self.tail
@@ -1179,7 +1287,7 @@ extension ChannelPipeline {
         self.eventLoop.assertInEventLoop()
 
         for handler in handlers {
-            let result = self.addHandlerSync(handler, position: position)
+            let result = self.addHandlerSync(handler, inbound: nil, outbound: nil, name: nil, position: position)
             switch result {
             case .success:
                 ()
@@ -1208,7 +1316,7 @@ extension ChannelPipeline {
         self.eventLoop.assertInEventLoop()
 
         for handler in handlers {
-            let result = self.addHandlerSync(handler, position: position)
+            let result = self.addHandlerSync(handler, inbound: nil, outbound: nil, name: nil, position: position)
             switch result {
             case .success:
                 ()
@@ -1247,12 +1355,107 @@ extension ChannelPipeline {
         ///   - handler: The handler to add.
         ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
         ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+        // Otherwise it's preferred over the generic overloads below, even for concrete types.
+        @_disfavoredOverload
         public func addHandler(
             _ handler: ChannelHandler,
             name: String? = nil,
             position: ChannelPipeline.SynchronousOperations.Position = .last
         ) throws {
-            try self._pipeline.addHandlerSync(handler, name: name, position: position).get()
+            try self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: position)
+        }
+
+        /// Add a handler to the pipeline.
+        ///
+        /// This overload is chosen for handlers that aren't statically known to be a `ChannelInboundHandler` or a
+        /// `ChannelOutboundHandler`, including `any ChannelHandler` values.
+        ///
+        /// Without this overload, such handlers would pick one of the two disfavored overloads taking
+        /// `any ChannelHandler`. Those only differ in the type of `position`, so calls that leave it at its default, or
+        /// pass `.first`, `.before` or `.after`, would be ambiguous. Not being disfavored, this overload wins over both
+        /// of them, and loses to the more specialized ones below.
+        ///
+        /// - Important: This *must* be called on the event loop.
+        /// - Parameters:
+        ///   - handler: The handler to add.
+        ///   - name: The name to use for the `ChannelHandler` when it's added. If no name is specified the one will be generated.
+        ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+        @inlinable
+        public func addHandler<Handler: ChannelHandler>(
+            _ handler: Handler,
+            name: String? = nil,
+            position: ChannelPipeline.SynchronousOperations.Position = .last
+        ) throws {
+            try self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: position)
+        }
+
+        /// Add a ``ChannelInboundHandler`` & ``ChannelOutboundHandler`` to the pipeline.
+        ///
+        /// - Important: This *must* be called on the event loop.
+        /// - Parameters:
+        ///   - handler: The handler to add.
+        ///   - name: The name to use for the `handler` when it's added. If no name is specified the one will be generated.
+        ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+        @inlinable
+        public func addHandler<Handler: ChannelInboundHandler & ChannelOutboundHandler>(
+            _ handler: Handler,
+            name: String? = nil,
+            position: ChannelPipeline.SynchronousOperations.Position = .last
+        ) throws {
+            try self._addHandler(handler, inbound: handler, outbound: handler, name: name, position: position)
+        }
+
+        /// Add a ``ChannelInboundHandler`` to the pipeline.
+        ///
+        /// - Important: This *must* be called on the event loop.
+        /// - Parameters:
+        ///   - handler: The handler to add.
+        ///   - name: The name to use for the `handler` when it's added. If no name is specified the one will be generated.
+        ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+        @inlinable
+        public func addHandler<Handler: ChannelInboundHandler>(
+            _ handler: Handler,
+            name: String? = nil,
+            position: ChannelPipeline.SynchronousOperations.Position = .last
+        ) throws {
+            // `handler` may still be a `ChannelOutboundHandler` dynamically (e.g. a subclass), so `outbound` is left
+            // to the pipeline to check.
+            try self._addHandler(handler, inbound: handler, outbound: nil, name: name, position: position)
+        }
+
+        /// Add a ``ChannelOutboundHandler`` to the pipeline.
+        ///
+        /// - Important: This *must* be called on the event loop.
+        /// - Parameters:
+        ///   - handler: The handler to add.
+        ///   - name: The name to use for the `handler` when it's added. If no name is specified the one will be generated.
+        ///   - position: The position in the `ChannelPipeline` to add `handler`. Defaults to `.last`.
+        @inlinable
+        public func addHandler<Handler: ChannelOutboundHandler>(
+            _ handler: Handler,
+            name: String? = nil,
+            position: ChannelPipeline.SynchronousOperations.Position = .last
+        ) throws {
+            // `handler` may still be a `ChannelInboundHandler` dynamically (e.g. a subclass), so `inbound` is left
+            // to the pipeline to check.
+            try self._addHandler(handler, inbound: nil, outbound: handler, name: name, position: position)
+        }
+
+        @usableFromInline
+        internal func _addHandler(
+            _ handler: ChannelHandler,
+            inbound: _ChannelInboundHandler?,
+            outbound: _ChannelOutboundHandler?,
+            name: String?,
+            position: ChannelPipeline.SynchronousOperations.Position
+        ) throws {
+            try self._pipeline.addHandlerSync(
+                handler,
+                inbound: inbound,
+                outbound: outbound,
+                name: name,
+                position: position
+            ).get()
         }
 
         /// Add a handler to the pipeline.
@@ -1270,7 +1473,7 @@ extension ChannelPipeline {
             position: ChannelPipeline.Position = .last
         ) throws {
             let syncPosition = ChannelPipeline.SynchronousOperations.Position(position)
-            try self._pipeline.addHandlerSync(handler, name: name, position: syncPosition).get()
+            try self._addHandler(handler, inbound: nil, outbound: nil, name: name, position: syncPosition)
         }
 
         /// Add an array of handlers to the pipeline.
@@ -1908,11 +2111,16 @@ public final class ChannelHandlerContext: ChannelInvoker {
     private var userTriggeredRemovalStarted = false
 
     // Only created from within ChannelPipeline
-    fileprivate init(name: String, handler: ChannelHandler, pipeline: ChannelPipeline) {
+    fileprivate init(
+        name: String,
+        inboundHandler: _ChannelInboundHandler?,
+        outboundHandler: _ChannelOutboundHandler?,
+        pipeline: ChannelPipeline
+    ) {
         self.name = name
         self.pipeline = pipeline
-        self.inboundHandler = handler as? _ChannelInboundHandler
-        self.outboundHandler = handler as? _ChannelOutboundHandler
+        self.inboundHandler = inboundHandler
+        self.outboundHandler = outboundHandler
         self.next = nil
         self.prev = nil
         precondition(
