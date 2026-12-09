@@ -484,6 +484,7 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
             return .close
 
         case .upgrading, .unbuffering, .finished:
+            // we have received the full request so do not need to timeout the connection
             return .doNothing
 
         case .modifying:
