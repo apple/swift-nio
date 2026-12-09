@@ -819,20 +819,6 @@ public final class HTTPDecoder<In, Out>: ByteToMessageDecoder, HTTPDecoderDelega
         self.parser.delegate = nil
     }
 
-    /// Replaces the parser's delegate that `decoderAdded(context:)` set with `self`, formed here.
-    ///
-    /// `decoderAdded(context:)` is only reached through `ByteToMessageHandler`, so the delegate existential it forms
-    /// uses the generic witness table. Callers in this module know the concrete type of the decoder, so if they form it
-    /// here instead, a specialized `HTTPDecoder` is called through its specialized witness table. This can go once the
-    /// compiler specializes nested existentials itself (swiftlang/swift#93963).
-    ///
-    /// Must only be called once the decoder has been added to a pipeline, so that `decoderRemoved(context:)` breaks the
-    /// reference cycle between `self` and its parser.
-    internal func setParserDelegate() {
-        assert(self.parser.delegate != nil, "setParserDelegate() called on a decoder that isn't in a pipeline")
-        self.parser.delegate = self
-    }
-
     private func feedEOF(context: ChannelHandlerContext) throws {
         self.context = context
         defer {

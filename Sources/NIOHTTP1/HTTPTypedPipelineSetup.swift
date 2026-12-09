@@ -108,21 +108,20 @@ extension ChannelPipeline.SynchronousOperations {
         let responseEncoder = HTTPResponseEncoder(configuration: configuration.encoderConfiguration)
         // The encoder is outbound-only; the request decoder feeds it each decoded request's method
         // so responses to HEAD/CONNECT are encoded without a body.
-        let requestDecoder = HTTPRequestDecoder(
-            leftOverBytesStrategy: .forwardBytes,
-            limitConfiguration: configuration.decoderConfiguration,
-            responseEncoder: responseEncoder
+        let requestDecoder = ByteToMessageHandler(
+            HTTPRequestDecoder(
+                leftOverBytesStrategy: .forwardBytes,
+                limitConfiguration: configuration.decoderConfiguration,
+                responseEncoder: responseEncoder
+            )
         )
-        let requestDecoderHandler = ByteToMessageHandler(requestDecoder)
 
         var extraHTTPHandlers = [RemovableChannelHandler]()
         extraHTTPHandlers.reserveCapacity(4)
-        extraHTTPHandlers.append(requestDecoderHandler)
+        extraHTTPHandlers.append(requestDecoder)
 
         try self.addHandler(responseEncoder)
-        try self.addHandler(requestDecoderHandler)
-        // See `HTTPDecoder.setParserDelegate()`.
-        requestDecoder.setParserDelegate()
+        try self.addHandler(requestDecoder)
 
         if configuration.enablePipelining {
             let pipeliningHandler = HTTPServerPipelineHandler()
@@ -237,20 +236,19 @@ extension ChannelPipeline.SynchronousOperations {
         self.eventLoop.assertInEventLoop()
 
         let requestEncoder = HTTPRequestEncoder(configuration: configuration.encoderConfiguration)
-        let responseDecoder = HTTPResponseDecoder(
-            leftOverBytesStrategy: configuration.leftOverBytesStrategy,
-            limitConfiguration: configuration.decoderConfiguration
+        let responseDecoder = ByteToMessageHandler(
+            HTTPResponseDecoder(
+                leftOverBytesStrategy: configuration.leftOverBytesStrategy,
+                limitConfiguration: configuration.decoderConfiguration
+            )
         )
-        let responseDecoderHandler = ByteToMessageHandler(responseDecoder)
         var httpHandlers = [RemovableChannelHandler]()
         httpHandlers.reserveCapacity(3)
         httpHandlers.append(requestEncoder)
-        httpHandlers.append(responseDecoderHandler)
+        httpHandlers.append(responseDecoder)
 
         try self.addHandler(requestEncoder)
-        try self.addHandler(responseDecoderHandler)
-        // See `HTTPDecoder.setParserDelegate()`.
-        responseDecoder.setParserDelegate()
+        try self.addHandler(responseDecoder)
 
         if configuration.enableOutboundHeaderValidation {
             let headerValidationHandler = NIOHTTPRequestHeadersValidator()
