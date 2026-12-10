@@ -986,8 +986,8 @@ final class ByteToMessageDecoderTest: XCTestCase {
         buffer.writeStaticString("012345678")
         XCTAssertNoThrow(try channel.writeInbound(buffer))
         channel.embeddedEventLoop.run()
-        XCTAssertEqual(1, handler.decoder?.callsToDecode)
-        XCTAssertEqual(2, handler.decoder?.callsToDecodeLast)
+        XCTAssertEqual(1, handler._decoder?.callsToDecode)
+        XCTAssertEqual(2, handler._decoder?.callsToDecodeLast)
         for expected in ["0", "1234#1", "5678#2"] {
             func workaroundSR9815() {
                 XCTAssertNoThrow(XCTAssertEqual(expected, try channel.readInbound()))

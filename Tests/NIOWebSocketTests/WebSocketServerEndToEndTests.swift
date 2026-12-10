@@ -571,7 +571,7 @@ class WebSocketServerEndToEndTests: XCTestCase {
 
         let decoder =
             ((try server.pipeline.syncOperations.context(handlerType: ByteToMessageHandler<WebSocketFrameDecoder>.self))
-            .handler as! ByteToMessageHandler<WebSocketFrameDecoder>).decoder
+            .handler as! ByteToMessageHandler<WebSocketFrameDecoder>)._decoder
         XCTAssertEqual(16, decoder?.maxFrameSize)
     }
 
