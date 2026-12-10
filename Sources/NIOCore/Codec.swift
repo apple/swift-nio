@@ -500,11 +500,6 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
     @usableFromInline
     var _seenEOF: Bool = false
 
-    /// Read-only access to the decoder, `nil` whilst the decoder is in use (ie. we're re-entered).
-    internal var decoder: Decoder? {
-        _read { yield self._decoder }
-    }
-
     /// @see: ByteToMessageHandler.init(_:maximumBufferSize)
     public convenience init(_ decoder: consuming Decoder) {
         self.init(decoder, maximumBufferSize: nil)
@@ -559,13 +554,13 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
             var possiblyReclaimBytes = false
             var decoder: Decoder? = nil
             swap(&decoder, &self._decoder)
-            // self.decoder only `nil` if we're being re-entered, but .available means we're not
+            // self._decoder only `nil` if we're being re-entered, but .available means we're not
             assert(decoder != nil)
             defer {
                 swap(&decoder, &self._decoder)
                 if buffer.readableBytes > 0 && possiblyReclaimBytes {
-                    // we asserted above that the decoder we just swapped back in was non-nil so now `self.decoder` must
-                    // be non-nil.
+                    // we asserted above that the decoder we just swapped back in was non-nil so now `self._decoder`
+                    // must be non-nil.
                     if self._decoder!.shouldReclaimBytes(buffer: buffer) {
                         buffer.discardReadBytes()
                     }
@@ -620,7 +615,7 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
         // `queuedWrites` is only ever non-empty if we have a delivery function.
         let deliverQueuedWrite = self._deliverQueuedWrite!
         repeat {
-            // `self.decoder` is only `nil` whilst we're on the stack and this is only called when we're not.
+            // `self._decoder` is only `nil` whilst we're on the stack and this is only called when we're not.
             deliverQueuedWrite(&self._decoder!, self._queuedWrites.removeFirst())
         } while self._queuedWrites.count > 0
     }
