@@ -475,7 +475,7 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
 
     // only `nil` if we're already decoding (ie. we're re-entered)
     @usableFromInline
-    var decoder: Decoder?
+    var _decoder: Decoder?
     @usableFromInline
     let _maximumBufferSize: Int?
     // queues writes received whilst we're already decoding (re-entrant write)
@@ -500,6 +500,11 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
     @usableFromInline
     var _seenEOF: Bool = false
 
+    /// Read-only access to the decoder, `nil` whilst the decoder is in use (ie. we're re-entered).
+    internal var decoder: Decoder? {
+        _read { yield self._decoder }
+    }
+
     /// @see: ByteToMessageHandler.init(_:maximumBufferSize)
     public convenience init(_ decoder: consuming Decoder) {
         self.init(decoder, maximumBufferSize: nil)
@@ -511,7 +516,7 @@ public final class ByteToMessageHandler<Decoder: ByteToMessageDecoder & ~Copyabl
     ///   - decoder: The `ByteToMessageDecoder` to decode the bytes into message.
     ///   - maximumBufferSize: The maximum number of bytes to aggregate in-memory.
     public init(_ decoder: consuming Decoder, maximumBufferSize: Int? = nil) {
-        self.decoder = consume decoder
+        self._decoder = consume decoder
         self._maximumBufferSize = maximumBufferSize
     }
 
@@ -553,15 +558,15 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
         case .available(var buffer):
             var possiblyReclaimBytes = false
             var decoder: Decoder? = nil
-            swap(&decoder, &self.decoder)
+            swap(&decoder, &self._decoder)
             // self.decoder only `nil` if we're being re-entered, but .available means we're not
             assert(decoder != nil)
             defer {
-                swap(&decoder, &self.decoder)
+                swap(&decoder, &self._decoder)
                 if buffer.readableBytes > 0 && possiblyReclaimBytes {
                     // we asserted above that the decoder we just swapped back in was non-nil so now `self.decoder` must
                     // be non-nil.
-                    if self.decoder!.shouldReclaimBytes(buffer: buffer) {
+                    if self._decoder!.shouldReclaimBytes(buffer: buffer) {
                         buffer.discardReadBytes()
                     }
                 }
@@ -616,7 +621,7 @@ extension ByteToMessageHandler where Decoder: ~Copyable {
         let deliverQueuedWrite = self._deliverQueuedWrite!
         repeat {
             // `self.decoder` is only `nil` whilst we're on the stack and this is only called when we're not.
-            deliverQueuedWrite(&self.decoder!, self._queuedWrites.removeFirst())
+            deliverQueuedWrite(&self._decoder!, self._queuedWrites.removeFirst())
         } while self._queuedWrites.count > 0
     }
 
@@ -673,7 +678,7 @@ extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
         }
         self._removalState = .notBeingRemoved
         self._buffer = B2MDBuffer(emptyByteBuffer: context.channel.allocator.buffer(capacity: 0))
-        self.decoder!.decoderAdded(context: context)
+        self._decoder!.decoderAdded(context: context)
     }
 
     @inlinable
@@ -687,7 +692,7 @@ extension ByteToMessageHandler: ChannelInboundHandler where Decoder: ~Copyable {
 
         // here we can force it because we know that the decoder isn't in use because the removal is always
         // eventLoop.execute'd
-        self.decoder!.decoderRemoved(context: context)
+        self._decoder!.decoderRemoved(context: context)
     }
 
     /// Calls `decode` until there is nothing left to decode.
@@ -755,10 +760,10 @@ where Decoder: WriteObservingByteToMessageDecoder & ~Copyable {
     public typealias OutboundIn = Decoder.OutboundIn
     @inlinable
     public func write(context: ChannelHandlerContext, data: NIOAny, promise: EventLoopPromise<Void>?) {
-        if self.decoder != nil {
+        if self._decoder != nil {
             let data = ByteToMessageHandler.unwrapOutboundIn(data)
             assert(self._queuedWrites.isEmpty)
-            self.decoder!.write(data: data)
+            self._decoder!.write(data: data)
         } else {
             // We're re-entered, so the decoder is on the stack and we have to queue the write. This is the only
             // context in which `Decoder`'s write observing conformance is statically known, so it is also where we
