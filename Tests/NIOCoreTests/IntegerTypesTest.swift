@@ -83,6 +83,40 @@ public final class IntegerTypesTest: XCTestCase {
         XCTAssertEqual(8, (5 as Int64).nextPowerOf2())
     }
 
+    func testNextPowerOf2ClampedToMax() {
+        // 64-bit clamping (`max = UInt32.max`)
+        XCTAssertEqual(1, (0 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(1, (1 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(2, (2 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(16, (15 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(16, (16 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(32, (17 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(1 << 31, ((1 as UInt32) << 31)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(.max, (((1 as UInt32) << 31) + 1)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(.max, UInt32.max._nextPowerOf2Clamped(to: .max))
+
+        // 32-bit clamping (`max = UInt32(Int32.max)`)
+        let max32 = UInt32(Int32.max)
+        XCTAssertEqual(1, (0 as UInt32)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(1, (1 as UInt32)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(16, (15 as UInt32)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(1 << 30, ((1 as UInt32) << 30)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(max32, (((1 as UInt32) << 30) + 1)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(max32, max32._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(max32, (max32 + 1)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(max32, (max32 + 2)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(max32, UInt32.max._nextPowerOf2Clamped(to: max32))
+
+        // Current platform entry point
+        XCTAssertEqual(1, (0 as UInt32).nextPowerOf2ClampedToMax())
+        XCTAssertEqual(16, (16 as UInt32).nextPowerOf2ClampedToMax())
+        #if arch(arm) || arch(i386) || arch(arm64_32) || arch(wasm32)
+        XCTAssertEqual(UInt32(Int.max), UInt32.max.nextPowerOf2ClampedToMax())
+        #else
+        XCTAssertEqual(UInt32.max, UInt32.max.nextPowerOf2ClampedToMax())
+        #endif
+    }
+
     func testDescriptionUInt24() {
         XCTAssertEqual("0", _UInt24.min.description)
         XCTAssertEqual("16777215", _UInt24.max.description)
