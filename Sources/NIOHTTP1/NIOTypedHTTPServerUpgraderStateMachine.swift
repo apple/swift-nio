@@ -461,4 +461,36 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
         }
     }
 
+    @usableFromInline
+    enum QuiesceAction {
+        case close
+    }
+
+    @inlinable
+    mutating func receivedQuiesceEvent() -> QuiesceAction {
+        self.state = .finished
+        return .close
+    }
+
+    @usableFromInline
+    enum DeadlineAction {
+        case close
+        case doNothing
+    }
+
+    @inlinable
+    mutating func hitDeadline() -> DeadlineAction {
+        switch self.state {
+        case .initial, .awaitingUpgrader, .upgraderReady:
+            self.state = .finished
+            return .close
+
+        case .upgrading, .unbuffering, .finished:
+            // we have received the full request so do not need to timeout the connection
+            return .doNothing
+
+        case .modifying:
+            fatalError("Internal inconsistency in HTTPServerUpgradeStateMachine")
+        }
+    }
 }
