@@ -293,6 +293,23 @@ extension HTTPHeaders {
             }
         }
     }
+
+    /// Extracts protocols for an upgrade request.
+    ///
+    /// Per RFC 9110 § 7.6.1 an upgrade requests must contain the connection header with the upgrade token.
+    /// The protocols will only be returned if this holds and an empty list otherwise.
+    func upgradeProtocols() -> [Substring]? {
+        // Client: RFC 6455 § 4.1 / RFC 9110 § 7.6.1: the `101` is only an upgrade if `Connection` also
+        // carries the `upgrade` option.
+        //
+        // Server: RFC 9110 § 7.6.1 / § 7.8: an `Upgrade` header is only an upgrade request if `Connection`
+        // also carries the `upgrade` option.
+        guard self[canonicalForm: "connection"].contains(where: { $0.lowercased() == "upgrade" }) else {
+            return nil
+        }
+
+        return self[canonicalForm: "upgrade"]
+    }
 }
 
 /// A representation of a block of HTTP header fields.

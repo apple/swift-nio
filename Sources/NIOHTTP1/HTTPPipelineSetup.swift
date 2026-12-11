@@ -648,76 +648,40 @@ extension ChannelPipeline.SynchronousOperations {
         decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration = .init(),
         withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration? = nil
     ) throws {
-        // Why two separate functions? With the fast-path (no upgrader, yes header validator) we can promote the Array of handlers
-        // to the stack and skip an allocation.
-        if upgrade != nil || enableOutboundHeaderValidation != true {
-            try self._addHTTPClientHandlersFallback(
-                position: position,
-                leftOverBytesStrategy: leftOverBytesStrategy,
-                enableOutboundHeaderValidation: enableOutboundHeaderValidation,
-                encoderConfiguration: encoderConfiguration,
-                decoderLimitConfiguration: decoderLimitConfiguration,
-                withClientUpgrade: upgrade
-            )
-        } else {
-            try self._addHTTPClientHandlers(
-                position: position,
-                leftOverBytesStrategy: leftOverBytesStrategy,
-                encoderConfiguration: encoderConfiguration,
-                decoderLimitConfiguration: decoderLimitConfiguration
-            )
-        }
-    }
-
-    private func _addHTTPClientHandlers(
-        position: ChannelPipeline.SynchronousOperations.Position,
-        leftOverBytesStrategy: RemoveAfterUpgradeStrategy,
-        encoderConfiguration: HTTPRequestEncoder.Configuration,
-        decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration
-    ) throws {
         self.eventLoop.assertInEventLoop()
         let requestEncoder = HTTPRequestEncoder(configuration: encoderConfiguration)
-        let responseDecoder = HTTPResponseDecoder(
-            leftOverBytesStrategy: leftOverBytesStrategy,
-            limitConfiguration: decoderLimitConfiguration
+        let responseDecoder = ByteToMessageHandler(
+            HTTPResponseDecoder(
+                leftOverBytesStrategy: leftOverBytesStrategy,
+                limitConfiguration: decoderLimitConfiguration
+            )
         )
-        let requestHeaderValidator = NIOHTTPRequestHeadersValidator()
-        let handlers: [ChannelHandler] = [
-            requestEncoder, ByteToMessageHandler(responseDecoder), requestHeaderValidator,
-        ]
-        try self.addHandlers(handlers, position: position)
-    }
+        let requestHeaderValidator = enableOutboundHeaderValidation ? NIOHTTPRequestHeadersValidator() : nil
 
-    private func _addHTTPClientHandlersFallback(
-        position: ChannelPipeline.SynchronousOperations.Position,
-        leftOverBytesStrategy: RemoveAfterUpgradeStrategy,
-        enableOutboundHeaderValidation: Bool,
-        encoderConfiguration: HTTPRequestEncoder.Configuration,
-        decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration,
-        withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration?
-    ) throws {
-        self.eventLoop.assertInEventLoop()
-        let requestEncoder = HTTPRequestEncoder(configuration: encoderConfiguration)
-        let responseDecoder = HTTPResponseDecoder(
-            leftOverBytesStrategy: leftOverBytesStrategy,
-            limitConfiguration: decoderLimitConfiguration
-        )
-        var handlers: [RemovableChannelHandler] = [requestEncoder, ByteToMessageHandler(responseDecoder)]
-
-        if enableOutboundHeaderValidation {
-            handlers.append(NIOHTTPRequestHeadersValidator())
+        // The handlers are added one by one with their static types, rather than as an array of existentials, so that
+        // the pipeline can call generic handlers like `ByteToMessageHandler<HTTPResponseDecoder>` through their
+        // specialized implementations. Each handler is added after the previous one, which keeps them in order
+        // wherever `position` is.
+        try self.addHandler(requestEncoder, position: position)
+        try self.addHandler(responseDecoder, position: .after(requestEncoder))
+        var previous: ChannelHandler = responseDecoder
+        if let requestHeaderValidator {
+            try self.addHandler(requestHeaderValidator, position: .after(previous))
+            previous = requestHeaderValidator
         }
 
-        if let upgrade = upgrade {
+        if let upgrade {
+            var httpHandlers: [RemovableChannelHandler] = [requestEncoder, responseDecoder]
+            if let requestHeaderValidator {
+                httpHandlers.append(requestHeaderValidator)
+            }
             let upgrader = NIOHTTPClientUpgradeHandler(
                 upgraders: upgrade.upgraders,
-                httpHandlers: handlers,
+                httpHandlers: httpHandlers,
                 upgradeCompletionHandler: upgrade.completionHandler
             )
-            handlers.append(upgrader)
+            try self.addHandler(upgrader, position: .after(previous))
         }
-
-        try self.addHandlers(handlers, position: position)
     }
 
     /// Configure a `ChannelPipeline` for use as a HTTP server.
@@ -1066,36 +1030,55 @@ extension ChannelPipeline.SynchronousOperations {
         let responseEncoder = HTTPResponseEncoder(configuration: encoderConfiguration)
         // The encoder is outbound-only; the request decoder feeds it each decoded request's method
         // so responses to HEAD/CONNECT are encoded without a body.
-        let requestDecoder = HTTPRequestDecoder(
-            leftOverBytesStrategy: upgrade == nil ? .dropBytes : .forwardBytes,
-            limitConfiguration: decoderLimitConfiguration,
-            responseEncoder: responseEncoder
+        let requestDecoder = ByteToMessageHandler(
+            HTTPRequestDecoder(
+                leftOverBytesStrategy: upgrade == nil ? .dropBytes : .forwardBytes,
+                limitConfiguration: decoderLimitConfiguration,
+                responseEncoder: responseEncoder
+            )
         )
+        let pipeliningHandler = pipelining ? HTTPServerPipelineHandler() : nil
+        let headerValidationHandler = headerValidation ? NIOHTTPResponseHeadersValidator() : nil
+        let errorHandler = errorHandling ? HTTPServerProtocolErrorHandler() : nil
 
-        var handlers: [RemovableChannelHandler] = [responseEncoder, ByteToMessageHandler(requestDecoder)]
-
-        if pipelining {
-            handlers.append(HTTPServerPipelineHandler())
+        // The handlers are added one by one with their static types, rather than as an array of existentials, so that
+        // the pipeline can call generic handlers like `ByteToMessageHandler<HTTPRequestDecoder>` through their
+        // specialized implementations. Each handler is added after the previous one, which keeps them in order
+        // wherever `position` is.
+        try self.addHandler(responseEncoder, position: position)
+        try self.addHandler(requestDecoder, position: .after(responseEncoder))
+        var previous: ChannelHandler = requestDecoder
+        if let pipeliningHandler {
+            try self.addHandler(pipeliningHandler, position: .after(previous))
+            previous = pipeliningHandler
         }
-
-        if headerValidation {
-            handlers.append(NIOHTTPResponseHeadersValidator())
+        if let headerValidationHandler {
+            try self.addHandler(headerValidationHandler, position: .after(previous))
+            previous = headerValidationHandler
         }
-
-        if errorHandling {
-            handlers.append(HTTPServerProtocolErrorHandler())
+        if let errorHandler {
+            try self.addHandler(errorHandler, position: .after(previous))
+            previous = errorHandler
         }
 
         if let (upgraders, completionHandler) = upgrade {
+            var extraHTTPHandlers: [RemovableChannelHandler] = [requestDecoder]
+            if let pipeliningHandler {
+                extraHTTPHandlers.append(pipeliningHandler)
+            }
+            if let headerValidationHandler {
+                extraHTTPHandlers.append(headerValidationHandler)
+            }
+            if let errorHandler {
+                extraHTTPHandlers.append(errorHandler)
+            }
             let upgrader = HTTPServerUpgradeHandler(
                 upgraders: upgraders,
                 httpEncoder: responseEncoder,
-                extraHTTPHandlers: Array(handlers.dropFirst()),
+                extraHTTPHandlers: extraHTTPHandlers,
                 upgradeCompletionHandler: completionHandler
             )
-            handlers.append(upgrader)
+            try self.addHandler(upgrader, position: .after(previous))
         }
-
-        try self.addHandlers(handlers, position: position)
     }
 }

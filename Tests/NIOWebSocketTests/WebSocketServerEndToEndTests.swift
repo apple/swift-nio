@@ -116,6 +116,22 @@ private class WebSocketRecorderHandler: ChannelInboundHandler {
     }
 }
 
+private final class DataRecorder<T: Sendable>: ChannelInboundHandler, Sendable {
+    typealias InboundIn = T
+
+    private let data = NIOLockedValueBox<[T]>([])
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        let datum = Self.unwrapInboundIn(data)
+        self.data.withLockedValue { $0.append(datum) }
+    }
+
+    // Must be called from inside the event loop on pain of death!
+    func receivedData() -> [T] {
+        self.data.withLockedValue { $0 }
+    }
+}
+
 struct WebSocketServerUpgraderConfiguration {
     let maxFrameSize: Int
     let automaticErrorHandling: Bool
@@ -555,7 +571,7 @@ class WebSocketServerEndToEndTests: XCTestCase {
 
         let decoder =
             ((try server.pipeline.syncOperations.context(handlerType: ByteToMessageHandler<WebSocketFrameDecoder>.self))
-            .handler as! ByteToMessageHandler<WebSocketFrameDecoder>).decoder
+            .handler as! ByteToMessageHandler<WebSocketFrameDecoder>)._decoder
         XCTAssertEqual(16, decoder?.maxFrameSize)
     }
 
@@ -660,6 +676,42 @@ class WebSocketServerEndToEndTests: XCTestCase {
 
         // The client should not have received a close frame, if we'd continued interacting.
         XCTAssertNoThrow(XCTAssertEqual([], try server.readAllOutboundBytes()))
+    }
+
+    func testUpgradeWithoutConnectionUpgradeHeaderDoesNotUpgrade() throws {
+        let embeddedEventLoop = EmbeddedEventLoop()
+        let recorder = DataRecorder<HTTPServerRequestPart>()
+
+        let basicUpgrader = WebSocketServerUpgraderConfiguration(
+            shouldUpgrade: { (channel, head) in
+                XCTFail("shouldUpgrade must not be called without Connection: upgrade")
+                return channel.eventLoop.makeSucceededFuture(HTTPHeaders())
+            },
+            upgradePipelineHandler: { (channel, req) in
+                XCTFail("upgradePipelineHandler must not be called without Connection: upgrade")
+                return channel.eventLoop.makeSucceededFuture(())
+            }
+        )
+        let (loop, server, client) = self.createTestFixtures(upgraders: [basicUpgrader], loop: embeddedEventLoop)
+        XCTAssertNoThrow(try server.pipeline.syncOperations.addHandler(recorder))
+        defer {
+            XCTAssertNoThrow(try client.finish())
+            XCTAssertNoThrow(try server.finish())
+            XCTAssertNoThrow(try loop.syncShutdownGracefully())
+        }
+
+        // No `Connection` header at all, and a second request pipelined into the same write.
+        let smuggledRequest =
+            "GET /one HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+            + "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            + "GET /two HTTP/1.1\r\nHost: x\r\n\r\n"
+        XCTAssertNoThrow(try client.writeString(smuggledRequest).wait())
+        XCTAssertNoThrow(try interactInMemory(client, server, eventLoop: loop))
+
+        // No response: the connection was never upgraded.
+        XCTAssertNoThrow(XCTAssertEqual(try client.readAllInboundBuffers().allAsString(), ""))
+        // Both pipelined requests were delivered downstream as ordinary HTTP.
+        XCTAssertGreaterThanOrEqual(recorder.receivedData().count, 2)
     }
 }
 

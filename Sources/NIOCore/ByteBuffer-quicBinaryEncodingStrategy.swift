@@ -21,15 +21,54 @@ extension ByteBuffer {
             case two = 2
             case four = 4
             case eight = 8
+
+            /// The QUIC integer length closest to `value`.
+            ///
+            /// A QUIC variable-length integer occupies 1, 2, 4 or 8 bytes, so a value such as
+            /// 3 has no exact representation. Values below eight round up to the next valid
+            /// length; values above it saturate at ``IntegerLength/eight``.
+            @inlinable
+            public init(roundingFrom value: Int) {
+                switch value {
+                case ...1: self = .one
+                case 2: self = .two
+                case 3, 4: self = .four
+                default: self = .eight
+                }
+            }
         }
+
+        /// The number of bytes used to write integers with this strategy.
+        ///
+        /// This is only relevant when calling ``ByteBuffer/writeLengthPrefixed(strategy:writeData:)``.
+        public var requiredBytesIntegerLength: IntegerLength
+
         /// An estimate of the bytes required to write integers using this strategy
-        public var requiredBytesHint: Int
+        ///
+        /// A QUIC variable-length integer is 1, 2, 4 or 8 bytes long, so only those values are
+        /// representable. Prefer ``requiredBytesIntegerLength``, which can only hold a valid
+        /// length. Assigning a value here rounds to the closest valid length.
+        @inlinable
+        public var requiredBytesHint: Int {
+            get {
+                self.requiredBytesIntegerLength.rawValue
+            }
+            @available(
+                *,
+                deprecated,
+                message:
+                    "Set requiredBytesIntegerLength instead: a QUIC integer is 1, 2, 4 or 8 bytes long, so other values cannot be represented exactly."
+            )
+            set {
+                self.requiredBytesIntegerLength = IntegerLength(roundingFrom: newValue)
+            }
+        }
 
         /// Note: Prefer to use the APIs directly on ByteBuffer such as ``ByteBuffer/writeEncodedInteger(_:strategy:)`` and pass `.quic` rather than directly initialising an instance of this strategy
         /// - Parameter requiredBytesHint: An estimate of the bytes required to write integers using this strategy. This parameter is only relevant if calling ``ByteBuffer/writeLengthPrefixed(strategy:writeData:)``
         @inlinable
         public init(requiredBytesHint: IntegerLength) {
-            self.requiredBytesHint = requiredBytesHint.rawValue
+            self.requiredBytesIntegerLength = requiredBytesHint
         }
 
         @inlinable
@@ -42,7 +81,8 @@ extension ByteBuffer {
             }
 
             // Look at the first two bits to work out the length, then read that, mask off the top two bits, and
-            // extend to integer.
+            // extend to integer. The value comes from the peer, so if it doesn't fit `IntegerType` we return nil
+            // without moving the reader index, as for a short read, rather than trapping.
             switch firstByte & 0xC0 {
             case 0x00:
                 // Easy case.
@@ -50,13 +90,31 @@ extension ByteBuffer {
                 return IntegerType(firstByte & ~0xC0)
             case 0x40:
                 // Length is two bytes long, read the next one.
-                return buffer.readInteger(as: UInt16.self).map { IntegerType($0 & ~(0xC0 << 8)) }
+                guard let raw = buffer.getInteger(at: buffer.readerIndex, as: UInt16.self),
+                    let value = IntegerType(exactly: raw & ~(0xC0 << 8))
+                else {
+                    return nil
+                }
+                buffer.moveReaderIndex(forwardBy: 2)
+                return value
             case 0x80:
                 // Length is 4 bytes long.
-                return buffer.readInteger(as: UInt32.self).map { IntegerType($0 & ~(0xC0 << 24)) }
+                guard let raw = buffer.getInteger(at: buffer.readerIndex, as: UInt32.self),
+                    let value = IntegerType(exactly: raw & ~(0xC0 << 24))
+                else {
+                    return nil
+                }
+                buffer.moveReaderIndex(forwardBy: 4)
+                return value
             case 0xC0:
                 // Length is 8 bytes long.
-                return buffer.readInteger(as: UInt64.self).map { IntegerType($0 & ~(0xC0 << 56)) }
+                guard let raw = buffer.getInteger(at: buffer.readerIndex, as: UInt64.self),
+                    let value = IntegerType(exactly: raw & ~(0xC0 << 56))
+                else {
+                    return nil
+                }
+                buffer.moveReaderIndex(forwardBy: 8)
+                return value
             default:
                 fatalError("Unreachable")
             }
@@ -106,24 +164,22 @@ extension ByteBuffer {
             // Use more space than necessary in order to fill the reserved space
             // This will avoid a memmove
             // If the needed space is more than the reserved, we can't avoid the move
-            switch max(reservedCapacity, Self.bytesNeededForInteger(integer)) {
-            case 1:
+            switch IntegerLength(roundingFrom: max(reservedCapacity, Self.bytesNeededForInteger(integer))) {
+            case .one:
                 // Easy, store the value. The top two bits are 0 so we don't need to do any masking.
                 return buffer.writeInteger(UInt8(truncatingIfNeeded: integer))
-            case 2:
+            case .two:
                 // Set the top two bit mask, then write the value.
                 let value = UInt16(truncatingIfNeeded: integer) | (0x40 << 8)
                 return buffer.writeInteger(value)
-            case 4:
+            case .four:
                 // Set the top two bit mask, then write the value.
                 let value = UInt32(truncatingIfNeeded: integer) | (0x80 << 24)
                 return buffer.writeInteger(value)
-            case 8:
+            case .eight:
                 // Set the top two bit mask, then write the value.
                 let value = UInt64(truncatingIfNeeded: integer) | (0xC0 << 56)
                 return buffer.writeInteger(value)
-            default:
-                fatalError("Unreachable")
             }
         }
     }
