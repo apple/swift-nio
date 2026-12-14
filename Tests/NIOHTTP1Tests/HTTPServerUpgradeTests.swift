@@ -1500,11 +1500,11 @@ class HTTPServerUpgradeTestCase: XCTestCase {
             XCTAssertNoThrow(try channel.finish())
         }
 
-        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgradeRequestPromise = channel.eventLoop.makePromise(of: Void.self)
         let delayer = UpgradeDelayer(
             forProtocol: "myproto",
             upgradeRequestedPromise: upgradeRequestPromise,
-            eventLoop: Self.eventLoop
+            eventLoop: channel.eventLoop
         )
         defer {
             delayer.unblockUpgrade()
@@ -1562,11 +1562,11 @@ class HTTPServerUpgradeTestCase: XCTestCase {
             XCTAssertNoThrow(try channel.finish())
         }
 
-        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgradeRequestPromise = channel.eventLoop.makePromise(of: Void.self)
         let delayer = UpgradeDelayer(
             forProtocol: "myproto",
             upgradeRequestedPromise: upgradeRequestPromise,
-            eventLoop: Self.eventLoop
+            eventLoop: channel.eventLoop
         )
         defer {
             delayer.unblockUpgrade()
