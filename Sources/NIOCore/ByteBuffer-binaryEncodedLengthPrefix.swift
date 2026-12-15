@@ -18,6 +18,7 @@
 public protocol NIOBinaryIntegerEncodingStrategy {
     /// Read an integer from a buffer.
     /// If there are not enough bytes to read an integer of this encoding, return nil, and do not move the reader index.
+    /// If the integer cannot be represented as `IntegerType`, return nil, and do not move the reader index.
     /// If the the full integer can be read, move the reader index to after the integer, and return the integer.
     /// - Parameters:
     ///   - as: The type of integer to be read.
@@ -78,7 +79,7 @@ extension NIOBinaryIntegerEncodingStrategy {
 
 extension ByteBuffer {
     /// Read a binary encoded integer, moving the `readerIndex` appropriately.
-    /// If there are not enough bytes, nil is returned.
+    /// If there are not enough bytes, or the integer cannot be represented as `Integer`, nil is returned.
     @inlinable
     public mutating func readEncodedInteger<Strategy: NIOBinaryIntegerEncodingStrategy, Integer: FixedWidthInteger>(
         as: Integer.Type = Integer.self,
