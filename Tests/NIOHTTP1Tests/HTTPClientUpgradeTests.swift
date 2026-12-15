@@ -1128,6 +1128,52 @@ class HTTPClientUpgradeTestCase: XCTestCase {
             XCTAssertEqual(NIOHTTPClientUpgradeError.receivedResponseBeforeRequestSent, reportedError)
         }
     }
+
+    func testUpgradeResponseWithoutConnectionUpgradeDoesNotUpgrade() throws {
+        let upgradeHandlerCallbackFired = NIOLockedValueBox(false)
+
+        let clientUpgrader = ExplodingClientUpgrader(forProtocol: "myProto")
+        let clientHandler = RecordingHTTPHandler()
+
+        // The process should kick-off independently by sending the upgrade request to the server.
+        let clientChannel = try setUpClientChannel(
+            clientHTTPHandler: clientHandler,
+            clientUpgraders: [clientUpgrader]
+        ) { _ in
+
+            // This is called before the upgrader gets called.
+            upgradeHandlerCallbackFired.withLockedValue { $0 = true }
+        }
+        defer {
+            XCTAssertNoThrow(try clientChannel.finish())
+        }
+
+        let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: myProto\r\n\r\n"
+        XCTAssertNoThrow(try clientChannel.writeInbound(clientChannel.allocator.buffer(string: response)))
+
+        clientChannel.embeddedEventLoop.run()
+
+        // Should fail with error (response is malformed) and remove upgrader from pipeline.
+
+        // Check that the http elements are not removed from the pipeline.
+        clientChannel.pipeline.assertContains(handlerType: HTTPRequestEncoder.self)
+        clientChannel.pipeline.assertContains(handlerType: ByteToMessageHandler<HTTPResponseDecoder>.self)
+
+        // Check that the HTTP handler received its response.
+        XCTAssertLessThanOrEqual(1, clientHandler.channelReadChannelHandlerContextDataCallCount)
+        // Check an error is reported
+        XCTAssertEqual(1, clientHandler.errorCaughtChannelHandlerContextCallCount)
+
+        let reportedError = clientHandler.errorCaughtChannelHandlerLatestError! as! NIOHTTPClientUpgradeError
+        XCTAssertEqual(NIOHTTPClientUpgradeError.responseProtocolNotFound, reportedError)
+
+        XCTAssertFalse(upgradeHandlerCallbackFired.withLockedValue { $0 })
+
+        XCTAssertNoThrow(
+            try clientChannel.pipeline
+                .assertDoesNotContain(handlerType: NIOHTTPClientUpgradeHandler.self)
+        )
+    }
 }
 
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
@@ -1645,5 +1691,59 @@ final class TypedHTTPClientUpgradeTestCase: HTTPClientUpgradeTestCase {
         XCTAssertEqual(1, clientUpgrader.upgradeContextResponseCallCount)
 
         XCTAssert(upgradeHandlerCallbackFired.withLockedValue { $0 })
+    }
+
+    override func testUpgradeResponseWithoutConnectionUpgradeDoesNotUpgrade() throws {
+        let upgradeHandlerCallbackFired = NIOLockedValueBox(false)
+
+        let clientUpgrader = ExplodingClientUpgrader(forProtocol: "myProto")
+        let clientHandler = RecordingHTTPHandler()
+
+        // The process should kick-off independently by sending the upgrade request to the server.
+        let clientChannel = try setUpClientChannel(
+            clientHTTPHandler: clientHandler,
+            clientUpgraders: [clientUpgrader]
+        ) { _ in
+
+            // This is called before the upgrader gets called.
+            upgradeHandlerCallbackFired.withLockedValue { $0 = true }
+        }
+        defer {
+            XCTAssertNoThrow(try clientChannel.finish())
+        }
+
+        let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: myProto\r\n\r\n"
+        XCTAssertThrowsError(try clientChannel.writeInbound(clientChannel.allocator.buffer(string: response))) {
+            error in
+            XCTAssertEqual(error as? NIOHTTPClientUpgradeError, .responseProtocolNotFound)
+        }
+
+        clientChannel.embeddedEventLoop.run()
+
+        // Should fail with error (response is malformed) and remove upgrader from pipeline.
+
+        // Check that the http elements are not removed from the pipeline.
+        clientChannel.pipeline.assertContains(handlerType: HTTPRequestEncoder.self)
+        clientChannel.pipeline.assertContains(handlerType: ByteToMessageHandler<HTTPResponseDecoder>.self)
+
+        // Now feed inbound EOF, which will trigger an error.
+        clientChannel.pipeline.fireUserInboundEventTriggered(ChannelEvent.inputClosed)
+        XCTAssertThrowsError(
+            try clientChannel.throwIfErrorCaught()
+        ) { error in
+            XCTAssertEqual(.invalidEOFState, error as? HTTPParserError)
+        }
+
+        // Check that the HTTP handler received its response.
+        XCTAssertLessThanOrEqual(0, clientHandler.channelReadChannelHandlerContextDataCallCount)
+        // Check an error is reported
+        XCTAssertEqual(0, clientHandler.errorCaughtChannelHandlerContextCallCount)
+
+        XCTAssertFalse(upgradeHandlerCallbackFired.withLockedValue { $0 })
+
+        XCTAssertNoThrow(
+            try clientChannel.pipeline
+                .assertDoesNotContain(handlerType: NIOHTTPClientUpgradeHandler.self)
+        )
     }
 }

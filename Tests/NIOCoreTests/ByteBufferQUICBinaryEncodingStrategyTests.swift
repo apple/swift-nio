@@ -147,6 +147,78 @@ final class ByteBufferQUICBinaryEncodingStrategyTests: XCTestCase {
         }
     }
 
+    // The typed `requiredBytesIntegerLength` closes the route through the strategy, but
+    // `writeInteger(_:reservedCapacity:to:)` is public and still takes a plain `Int`, so a
+    // caller can hand it a 3 directly. This covers that remaining entry point.
+    func testRoundtripWithNonPowerOfTwoReservedCapacity() {
+        for reservedCapacity in [3, 5, 6, 7] {
+            let testNumbers: [Int64] = [0, 63, 15293, 494_878_333, 151_288_809_941_952_652]
+            for testNumber in testNumbers {
+                var buffer = ByteBuffer()
+                let strategy = ByteBuffer.QUICBinaryEncodingStrategy.quic
+                let bytesWritten = strategy.writeInteger(
+                    testNumber,
+                    reservedCapacity: reservedCapacity,
+                    to: &buffer
+                )
+                let minRequiredBytes = ByteBuffer.QUICBinaryEncodingStrategy.bytesNeededForInteger(testNumber)
+                let wanted = max(minRequiredBytes, reservedCapacity)
+                let expectedUsedBytes = wanted <= 2 ? wanted : (wanted <= 4 ? 4 : 8)
+                XCTAssertEqual(bytesWritten, expectedUsedBytes)
+                XCTAssertEqual(strategy.readInteger(as: UInt64.self, from: &buffer), UInt64(testNumber))
+                XCTAssertEqual(buffer.readableBytes, 0)
+            }
+        }
+    }
+
+    @available(*, deprecated, message: "Tests the deprecated requiredBytesHint setter")
+    func testRequiredBytesHintSetterRoundsToAValidLength() {
+        typealias Length = ByteBuffer.QUICBinaryEncodingStrategy.IntegerLength
+
+        // Grouped by expected length, and the strategy starts each case at a different
+        // length, so an assertion cannot pass on a value the setter never wrote.
+        let cases: [(expected: Length, inputs: [Int], startingFrom: Length)] = [
+            (.one, [0, 1], .eight),
+            (.two, [2], .eight),
+            (.four, [3, 4], .one),
+            (.eight, [5, 6, 7, 8, 9, 64], .one),
+        ]
+
+        for (expected, inputs, start) in cases {
+            for input in inputs {
+                var strategy = ByteBuffer.QUICBinaryEncodingStrategy(requiredBytesHint: start)
+                XCTAssertNotEqual(
+                    strategy.requiredBytesIntegerLength,
+                    expected,
+                    "input \(input) starts at its expected value"
+                )
+                strategy.requiredBytesHint = input
+                XCTAssertEqual(strategy.requiredBytesIntegerLength, expected, "input \(input)")
+            }
+        }
+
+        // A value that is already a valid length reads back unchanged.
+        for length in [Length.one, .two, .four, .eight] {
+            var strategy = ByteBuffer.QUICBinaryEncodingStrategy(requiredBytesHint: .one)
+            strategy.requiredBytesHint = length.rawValue
+            XCTAssertEqual(strategy.requiredBytesHint, length.rawValue)
+        }
+    }
+
+    @available(*, deprecated, message: "Tests the deprecated requiredBytesHint setter")
+    func testWriteLengthPrefixedWithRoundedHintDoesNotTrap() {
+        var strategy = ByteBuffer.QUICBinaryEncodingStrategy(requiredBytesHint: .one)
+        strategy.requiredBytesHint = 3
+
+        var buffer = ByteBuffer()
+        buffer.writeLengthPrefixed(strategy: strategy) { buffer in
+            buffer.writeString("hello")
+        }
+
+        XCTAssertEqual(buffer.readLengthPrefixedSlice(strategy: strategy).map { String(buffer: $0) }, "hello")
+        XCTAssertEqual(buffer.readableBytes, 0)
+    }
+
     // MARK: - readEncodedInteger tests
 
     func testReadEmptyQUICVariableLengthInteger() {
@@ -163,5 +235,35 @@ final class ByteBufferQUICBinaryEncodingStrategyTests: XCTestCase {
             _ = strategy.writeInteger(integer, to: &buffer)
             XCTAssertEqual(strategy.readInteger(as: Int64.self, from: &buffer), integer)
         }
+    }
+
+    func testReadQUICVariableLengthIntegerTooLargeForTypeReturnsNil() {
+        // The encoded value comes from the peer, so one that doesn't fit the requested type must return nil
+        // and leave the bytes unread like any other nil. The type's maximum, sent in the same number of
+        // bytes, must still decode.
+        func check<IntegerType: FixedWidthInteger, Encoded: FixedWidthInteger>(
+            _: IntegerType.Type,
+            maximum: Encoded,
+            line: UInt = #line
+        ) {
+            let overflow = maximum + 1
+            // Ensure that the addition did not interfere with the two size-determining bits in the front.
+            XCTAssertEqual(overflow >> (Encoded.bitWidth - 2), maximum >> (Encoded.bitWidth - 2), line: line)
+            let strategy = ByteBuffer.QUICBinaryEncodingStrategy.quic
+            var buffer = ByteBuffer(integer: maximum)
+            XCTAssertEqual(strategy.readInteger(as: IntegerType.self, from: &buffer), IntegerType.max, line: line)
+            XCTAssertEqual(buffer.readableBytes, 0, line: line)
+
+            buffer = ByteBuffer(integer: overflow)
+            XCTAssertNil(strategy.readInteger(as: IntegerType.self, from: &buffer), line: line)
+            XCTAssertEqual(buffer.readableBytes, MemoryLayout<Encoded>.size, line: line)
+        }
+
+        check(UInt8.self, maximum: 0x40FF as UInt16)
+        check(Int8.self, maximum: 0x407F as UInt16)
+        check(UInt16.self, maximum: 0x8000_FFFF as UInt32)
+        check(Int16.self, maximum: 0x8000_7FFF as UInt32)
+        check(UInt32.self, maximum: 0xC000_0000_FFFF_FFFF as UInt64)
+        check(Int32.self, maximum: 0xC000_0000_7FFF_FFFF as UInt64)
     }
 }
