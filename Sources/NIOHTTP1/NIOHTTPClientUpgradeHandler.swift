@@ -274,10 +274,11 @@ public final class NIOHTTPClientUpgradeHandler: ChannelDuplexHandler, RemovableC
 
         // Ok, we have a HTTP response. Check if it's an upgrade confirmation.
         // If it's not, we want to pass it on and remove ourselves from the channel pipeline.
-        let acceptedProtocols = response.headers[canonicalForm: "upgrade"]
-
         // At the moment we only upgrade to the first protocol returned from the server.
-        guard let protocolName = acceptedProtocols.first?.lowercased() else {
+        guard
+            let acceptedProtocols = response.headers.upgradeProtocols(),
+            let protocolName = acceptedProtocols.first?.lowercased()
+        else {
             // There are no upgrade protocols returned.
             throw NIOHTTPClientUpgradeError.responseProtocolNotFound
         }
