@@ -108,7 +108,7 @@ public final class SystemFileHandle: Sendable {
     /// - Parameters:
     ///   - descriptor: The open file descriptor.
     ///   - path: The path to the file used to open the descriptor.
-    ///   - executor: The executor which system calls will be performed on.
+    ///   - threadPool: The thread pool on which system calls will be performed.
     @_spi(Testing)
     public init(
         takingOwnershipOf descriptor: FileDescriptor,
@@ -1198,7 +1198,7 @@ extension SystemFileHandle: DirectoryFileHandleProtocol {
         forReadingAt path: FilePath,
         options: OpenOptions.Read
     ) async throws -> SystemFileHandle {
-        let opts = options.descriptorOptions.union(.nonBlocking)
+        let opts = options.descriptorOptions
         let handle = try await self.threadPool.runIfActive { [sendableView] in
             let handle = try sendableView._open(
                 atPath: path,
@@ -1217,7 +1217,7 @@ extension SystemFileHandle: DirectoryFileHandleProtocol {
         options: OpenOptions.Write
     ) async throws -> SystemFileHandle {
         let perms = options.permissionsForRegularFile
-        let opts = options.descriptorOptions.union(.nonBlocking)
+        let opts = options.descriptorOptions
         let handle = try await self.threadPool.runIfActive { [sendableView] in
             let handle = try sendableView._open(
                 atPath: path,
@@ -1237,7 +1237,7 @@ extension SystemFileHandle: DirectoryFileHandleProtocol {
         options: OpenOptions.Write
     ) async throws -> SystemFileHandle {
         let perms = options.permissionsForRegularFile
-        let opts = options.descriptorOptions.union(.nonBlocking)
+        let opts = options.descriptorOptions
         let handle = try await self.threadPool.runIfActive { [sendableView] in
             let handle = try sendableView._open(
                 atPath: path,
