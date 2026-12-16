@@ -236,4 +236,34 @@ final class ByteBufferQUICBinaryEncodingStrategyTests: XCTestCase {
             XCTAssertEqual(strategy.readInteger(as: Int64.self, from: &buffer), integer)
         }
     }
+
+    func testReadQUICVariableLengthIntegerTooLargeForTypeReturnsNil() {
+        // The encoded value comes from the peer, so one that doesn't fit the requested type must return nil
+        // and leave the bytes unread like any other nil. The type's maximum, sent in the same number of
+        // bytes, must still decode.
+        func check<IntegerType: FixedWidthInteger, Encoded: FixedWidthInteger>(
+            _: IntegerType.Type,
+            maximum: Encoded,
+            line: UInt = #line
+        ) {
+            let overflow = maximum + 1
+            // Ensure that the addition did not interfere with the two size-determining bits in the front.
+            XCTAssertEqual(overflow >> (Encoded.bitWidth - 2), maximum >> (Encoded.bitWidth - 2), line: line)
+            let strategy = ByteBuffer.QUICBinaryEncodingStrategy.quic
+            var buffer = ByteBuffer(integer: maximum)
+            XCTAssertEqual(strategy.readInteger(as: IntegerType.self, from: &buffer), IntegerType.max, line: line)
+            XCTAssertEqual(buffer.readableBytes, 0, line: line)
+
+            buffer = ByteBuffer(integer: overflow)
+            XCTAssertNil(strategy.readInteger(as: IntegerType.self, from: &buffer), line: line)
+            XCTAssertEqual(buffer.readableBytes, MemoryLayout<Encoded>.size, line: line)
+        }
+
+        check(UInt8.self, maximum: 0x40FF as UInt16)
+        check(Int8.self, maximum: 0x407F as UInt16)
+        check(UInt16.self, maximum: 0x8000_FFFF as UInt32)
+        check(Int16.self, maximum: 0x8000_7FFF as UInt32)
+        check(UInt32.self, maximum: 0xC000_0000_FFFF_FFFF as UInt64)
+        check(Int32.self, maximum: 0xC000_0000_7FFF_FFFF as UInt64)
+    }
 }

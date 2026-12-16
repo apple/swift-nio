@@ -544,9 +544,14 @@ final class FileHandleTests: XCTestCase {
         try await withFIFOPeer(at: fifoPath) { peer in
             try peer.withOpenFIFO(.write) { fd in
                 try peer.writeAll(fd, ByteBuffer(string: "hello world"))
+                peer.reachMilestone()
             }
-        } test: { _ in
+        } test: { peer in
             try await FileSystem.shared.withFileHandle(forReadingAt: NIOFilePath(fifoPath)) { handle in
+                // This test doesn't read what the peer writes, so wait for the peer to have written it.
+                // Otherwise the test could close the FIFO first, and the peer's write would fail.
+                try await peer.waitForMilestone()
+
                 // A FIFO can only be read from the start, so a range which doesn't start at zero can't be read.
                 // There's something to read, so an implementation which read the FIFO regardless of the range
                 // wouldn't block.
