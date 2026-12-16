@@ -464,7 +464,7 @@ extension FileSystemError {
                     Could not read from file ('\(path)'); an I/O error occurred while reading \
                     from the file system.
                     """
-            case .illegalSeek:
+            case .illegalSeek, .noSuchAddressOrDevice:
                 code = .unsupported
                 message = "File is not seekable: '\(path)'."
             default:
@@ -516,7 +516,7 @@ extension FileSystemError {
                     Could not write to file ('\(path)'); an I/O error occurred while writing to \
                     the file system.
                     """
-            case .illegalSeek:
+            case .illegalSeek, .noSuchAddressOrDevice:
                 code = .unsupported
                 message = "File is not seekable: '\(path)'."
             default:
@@ -908,6 +908,13 @@ extension FileSystemError {
             message = """
                 Can't link '\(sourcePath)' to '\(destinationPath)', a file already exists \
                 at '\(destinationPath)'.
+                """
+        case .permissionDenied:
+            code = .permissionDenied
+            message = """
+                Insufficient permissions to link '\(sourcePath)' to '\(destinationPath)'. Write \
+                permission was denied on the directory containing '\(destinationPath)', or search \
+                permission was denied on a component of either path.
                 """
         case .ioError:
             code = .io

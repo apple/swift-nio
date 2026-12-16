@@ -1346,6 +1346,8 @@ extension FileSystem {
                 }
             }
         }
+        #elseif os(Windows)
+        fatalError("_copyRegularFile is unavailable on Windows")
         #endif
     }
 
@@ -1733,6 +1735,8 @@ extension FileSystem {
             )
             return .failure(error)
         }
+        #elseif os(Windows)
+        fatalError("_copySymbolicLink is unavailable on Windows")
         #endif
     }
 
@@ -1898,12 +1902,12 @@ extension FileSystem {
         for _ in 1...16 {
             let name = prefix + String(randomAlphaNumericOfLength: suffixLength)
 
-            // Trying to create the directory.
+            // Trying to create the directory. Like mkdtemp(3), only the owner may access it.
             let finalPath = root.appending(name)
             let createDirectoriesResult = self._createDirectory(
                 at: finalPath,
                 withIntermediateDirectories: true,
-                permissions: FilePermissions.defaultsForDirectory
+                permissions: .ownerReadWriteExecute
             )
             switch createDirectoriesResult {
             case .success:

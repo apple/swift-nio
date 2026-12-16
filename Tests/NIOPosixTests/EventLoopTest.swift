@@ -795,7 +795,7 @@ final class MultiThreadedEventLoopGroupTests {
         var tries = 0
         while holder.loop != nil {
             #expect(tries < 5, "Reference to EventLoop still alive after 5 seconds")
-            sleep(1)
+            Thread.sleep(forTimeInterval: 1)
             tries += 1
         }
     }
@@ -1615,7 +1615,14 @@ final class MultiThreadedEventLoopGroupTests {
         #expect(MultiThreadedEventLoopGroup.currentEventLoop == nil)
     }
 
-    @Test
+    // Takes over the current thread as an event loop, which relies on the
+    // concurrency-takeover machinery that is unsupported on Windows.
+    @Test(
+        .disabled(
+            if: System.isWindows,
+            "Taking over the current thread as an event loop is not supported on Windows"
+        )
+    )
     func testWeCanDoTrulySingleThreadedNetworking() {
         final class SaveReceivedByte: ChannelInboundHandler {
             typealias InboundIn = ByteBuffer
@@ -1651,7 +1658,7 @@ final class MultiThreadedEventLoopGroupTests {
             let receiveHandler = NIOLoopBound(SaveReceivedByte(received: received), eventLoop: loop)
 
             ServerBootstrap(group: loop)
-                .serverChannelOption(ChannelOptions.socket(.init(SOL_SOCKET), .init(SO_REUSEADDR)), value: 1)
+                .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
                 .childChannelInitializer { accepted in
                     accepted.eventLoop.makeCompletedFuture {
                         try accepted.pipeline.syncOperations.addHandler(receiveHandler.value)
@@ -2013,6 +2020,46 @@ final class MultiThreadedEventLoopGroupTests {
         }
     }
 
+    @Test
+    func testAsyncToFutureConversionSendingSuccess() throws {
+        guard #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *) else { return }
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer {
+            #expect(throws: Never.self) {
+                try group.syncShutdownGracefully()
+            }
+        }
+
+        // `makeFutureWithTaskSending` returns the result as `sending`, so the body may
+        // return a non-`Sendable` value.
+        let future = group.next().makeFutureWithTaskSending {
+            try await Task.sleep(nanoseconds: 37)
+            return NonSendableObject(value: 42)
+        }
+        #expect(try future.map { $0.value }.wait() == 42)
+    }
+
+    @Test
+    func testAsyncToFutureConversionSendingFailure() throws {
+        guard #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *) else { return }
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer {
+            #expect(throws: Never.self) {
+                try group.syncShutdownGracefully()
+            }
+        }
+
+        struct DummyError: Error {}
+
+        let future = group.next().makeFutureWithTaskSending { () async throws -> NonSendableObject in
+            try await Task.sleep(nanoseconds: 37)
+            throw DummyError()
+        }
+        #expect(throws: DummyError.self) {
+            try future.map { $0.value }.wait()
+        }
+    }
+
     // Test for possible starvation discussed here: https://github.com/apple/swift-nio/pull/2645#discussion_r1486747118
     @Test
     func testNonStarvation() throws {
@@ -2353,6 +2400,56 @@ final class MultiThreadedEventLoopGroupTests {
         let descriptionsCount = try descriptions.wait().count
         #expect(iterations == descriptionsCount)
     }
+
+    @Test
+    func testAutoreleasePoolOnTaskRun() async throws {
+        #if canImport(Darwin)
+        let value = NIOLockedValueBox(0)
+        try await MultiThreadedEventLoopGroup.withEventLoopGroup(
+            numberOfThreads: 1
+        ) { group in
+            try await group.any().submit {
+                let flipper = DeinitFlipper(value: value)
+
+                // `passRetained` does a +1, the subsequent autorelease will only
+                // actually deinit once the pool is emptied.
+                _ = Unmanaged.passRetained(flipper).autorelease()
+            }.get()
+
+            #expect(value.withLockedValue { $0 } == 1)
+        }
+        #endif
+    }
+
+    @Test
+    func testAutoreleasePoolOnTaskDeinit() async throws {
+        #if canImport(Darwin)
+        let value = NIOLockedValueBox(0)
+        var autoreleaser = Optional(AutoreleaseOnDeiniter(value: value))
+
+        try await MultiThreadedEventLoopGroup.withEventLoopGroup(
+            numberOfThreads: 1
+        ) { group in
+            // We just need to capture the autoreleaser, but we need to make sure the last reference
+            // is consumed _in this closure_. Hence, we do an optional `take` to nil out the
+            // value.
+            let future = {
+                let closure = autoreleaser.takeIntoClosure()
+                return group.any().scheduleTask(in: .milliseconds(50), closure).futureResult
+            }()
+
+            try await future.get()
+
+            // Now we need to force another tick to pass. We know the first tick finished because
+            // we completed the future, so let's do another. Otherwise we have a timing window
+            // here, as the future may have completed but the tick is still running.
+            try await group.any().submit {
+                ()
+            }.get()
+            #expect(value.withLockedValue { $0 } == 1)
+        }
+        #endif
+    }
 }
 
 private final class EventLoopWithPreSucceededFuture: EventLoop {
@@ -2487,3 +2584,46 @@ final class EventLoopGroupOf3WithoutAnAnyImplementation: EventLoopGroup {
         .init(self.eventloops)
     }
 }
+
+final class DeinitFlipper {
+    private let value: NIOLockedValueBox<Int>
+
+    init(value: NIOLockedValueBox<Int>) {
+        self.value = value
+    }
+
+    deinit {
+        self.value.withLockedValue { $0 += 1 }
+    }
+}
+
+#if canImport(Darwin)
+final class AutoreleaseOnDeiniter: Sendable {
+    let value: NIOLockedValueBox<Int>
+
+    init(value: NIOLockedValueBox<Int>) {
+        self.value = value
+    }
+
+    deinit {
+        let flipper = DeinitFlipper(value: self.value)
+
+        // `passRetained` does a +1, the subsequent autorelease will only
+        // actually deinit once the pool is emptied.
+        _ = Unmanaged.passRetained(flipper).autorelease()
+    }
+}
+
+extension AutoreleaseOnDeiniter? {
+    // This helper ensures that any reference is dropped by the time the
+    // return value is produced.
+    mutating func takeIntoClosure() -> @Sendable () -> Void {
+        let autoreleaser = self.take()
+
+        return { [autoreleaser] in
+            #expect(autoreleaser!.value.withLockedValue { $0 } == 0)
+        }
+    }
+}
+
+#endif
