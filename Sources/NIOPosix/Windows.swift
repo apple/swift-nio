@@ -109,24 +109,24 @@ extension NIOCore.Windows {
     }
 
     private static func windowsErrorToPosixErrno(_ dwError: DWORD) -> Int32 {
-        switch Int32(dwError) {
-        case ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND:
+        switch dwError {
+        case DWORD(ERROR_FILE_NOT_FOUND), DWORD(ERROR_PATH_NOT_FOUND):
             return ENOENT
-        case ERROR_TOO_MANY_OPEN_FILES:
+        case DWORD(ERROR_TOO_MANY_OPEN_FILES):
             return EMFILE
-        case ERROR_ACCESS_DENIED:
+        case DWORD(ERROR_ACCESS_DENIED):
             return EACCES
-        case ERROR_INVALID_HANDLE:
+        case DWORD(ERROR_INVALID_HANDLE):
             return EBADF
-        case ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY:
+        case DWORD(ERROR_NOT_ENOUGH_MEMORY), DWORD(ERROR_OUTOFMEMORY):
             return ENOMEM
-        case ERROR_NOT_READY, ERROR_CRC:
+        case DWORD(ERROR_NOT_READY), DWORD(ERROR_CRC):
             return EIO
-        case ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION:
+        case DWORD(ERROR_SHARING_VIOLATION), DWORD(ERROR_LOCK_VIOLATION):
             return EBUSY
-        case ERROR_HANDLE_EOF:
+        case DWORD(ERROR_HANDLE_EOF):
             return 0
-        case ERROR_BROKEN_PIPE:
+        case DWORD(ERROR_BROKEN_PIPE):
             return EPIPE
         default:
             return EINVAL
