@@ -494,6 +494,18 @@ final class FileSystemErrorTests: XCTestCase {
         }
     }
 
+    func testErrnoMapping_link() {
+        self.testErrnoToErrorCode(
+            expected: [
+                .permissionDenied: .permissionDenied,
+                .fileExists: .fileAlreadyExists,
+                .ioError: .io,
+            ]
+        ) { errno in
+            .link(errno: errno, from: "from", to: "to", location: .fixed)
+        }
+    }
+
     func testErrnoMapping_symlink() {
         self.testErrnoToErrorCode(
             expected: [
