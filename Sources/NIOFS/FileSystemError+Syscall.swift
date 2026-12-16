@@ -909,6 +909,13 @@ extension FileSystemError {
                 Can't link '\(sourcePath)' to '\(destinationPath)', a file already exists \
                 at '\(destinationPath)'.
                 """
+        case .permissionDenied:
+            code = .permissionDenied
+            message = """
+                Insufficient permissions to link '\(sourcePath)' to '\(destinationPath)'. Write \
+                permission was denied on the directory containing '\(destinationPath)', or search \
+                permission was denied on a component of either path.
+                """
         case .ioError:
             code = .io
             message = "I/O error while linking '\(sourcePath)' to '\(destinationPath)'."

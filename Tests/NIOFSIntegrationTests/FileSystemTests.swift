@@ -265,6 +265,108 @@ final class FileSystemTests: XCTestCase {
         }
     }
 
+    func testConcurrentReplacementsOfOneFileAllSucceed() async throws {
+        let directory = try await self.makeEmptyTemporaryDirectory()
+        let path = NIOFilePath(directory.underlying.appending("file"))
+        try await self.fs.withFileHandle(forWritingAt: path, options: .newFile(replaceExisting: false)) {
+            _ = try await $0.write(contentsOf: [0], toAbsoluteOffset: 0)
+        }
+
+        let replacementsPerWriter = 50
+        let contents = (1...8).map { [UInt8](repeating: $0, count: 1024) }
+        let errors = await withTaskGroup(of: [String].self) { [fs = self.fs] group in
+            for content in contents {
+                group.addTask {
+                    var errors: [String] = []
+                    for _ in 0..<replacementsPerWriter {
+                        do {
+                            try await fs.withFileHandle(forWritingAt: path, options: .newFile(replaceExisting: true)) {
+                                _ = try await $0.write(contentsOf: content, toAbsoluteOffset: 0)
+                            }
+                        } catch {
+                            errors.append(String(describing: error))
+                        }
+                    }
+                    return errors
+                }
+            }
+            return await group.reduce(into: []) { $0 += $1 }
+        }
+
+        let attempts = contents.count * replacementsPerWriter
+        XCTAssert(errors.isEmpty, "\(errors.count) of \(attempts) replacements failed, e.g. \(errors.first ?? "")")
+
+        let bytes = try await ByteBuffer(contentsOf: path, maximumSizeAllowed: .bytes(2048), fileSystem: self.fs)
+        XCTAssert(contents.contains(Array(buffer: bytes)), "Unexpected contents: \(bytes)")
+        let names = try await self.namesOfItems(inDirectoryAt: directory)
+        XCTAssertEqual(names, ["file"])
+    }
+
+    func testReplacingFileNeverLeavesPathMissing() async throws {
+        let directory = try await self.makeEmptyTemporaryDirectory()
+        let path = NIOFilePath(directory.underlying.appending("file"))
+        try await self.fs.withFileHandle(forWritingAt: path, options: .newFile(replaceExisting: false)) {
+            _ = try await $0.write(contentsOf: [0], toAbsoluteOffset: 0)
+        }
+
+        let fs = self.fs
+        let lookups = 2000
+        let readerFinished = NIOLockedValueBox(false)
+        async let missing: Int = {
+            defer { readerFinished.withLockedValue { $0 = true } }
+            var misses = 0
+            for _ in 0..<lookups {
+                if try await fs.info(forFileAt: path) == nil {
+                    misses += 1
+                }
+            }
+            return misses
+        }()
+
+        // Keep replacing until the reader finishes so that every lookup races a replacement.
+        repeat {
+            try await self.fs.withFileHandle(forWritingAt: path, options: .newFile(replaceExisting: true)) {
+                _ = try await $0.write(contentsOf: [1], toAbsoluteOffset: 0)
+            }
+        } while !readerFinished.withLockedValue({ $0 })
+
+        let missingCount = try await missing
+        XCTAssertEqual(missingCount, 0, "File was missing for \(missingCount) of \(lookups) lookups")
+    }
+
+    func testReplacingDirectoryWithNewFileFailsAndLeavesDirectoryInPlace() async throws {
+        #if canImport(Glibc) || canImport(Musl)
+        let directory = try await self.makeEmptyTemporaryDirectory()
+        try XCTSkipUnless(
+            Self.supportsUnnamedTemporaryFiles(in: directory),
+            "'O_TMPFILE' isn't supported in '\(directory)'"
+        )
+
+        // The new file can be linked next to a directory but not renamed over it, so this fails
+        // after the temporary link was created.
+        let path = NIOFilePath(directory.underlying.appending("directory"))
+        try await self.fs.createDirectory(at: path, withIntermediateDirectories: false)
+
+        await XCTAssertThrowsFileSystemErrorAsync {
+            try await self.fs.withFileHandle(forWritingAt: path, options: .newFile(replaceExisting: true)) {
+                _ = try await $0.write(contentsOf: [1], toAbsoluteOffset: 0)
+            }
+        } onError: { error in
+            XCTAssertEqual(
+                error.cause as? FileSystemError.SystemCallError,
+                FileSystemError.SystemCallError(systemCall: "rename", errno: .isDirectory)
+            )
+        }
+
+        let info = try await self.fs.info(forFileAt: path)
+        XCTAssertEqual(info?.type, .directory)
+        let names = try await self.namesOfItems(inDirectoryAt: directory)
+        XCTAssertEqual(names, ["directory"])
+        #else
+        throw XCTSkip("Materialization via 'linkat' is only used on Linux")
+        #endif
+    }
+
     func testDetachUnsafeDescriptorForFileOpenedWithMaterialization() async throws {
         let path = try await self.fs.temporaryFilePath()
         let descriptor = try await self.fs.withFileHandle(forWritingAt: path) { handle in
@@ -2675,4 +2777,39 @@ extension FileSystemTests {
         let sourceTargetAfterCopy = try await self.fs.destinationOfSymbolicLink(at: source)
         XCTAssertEqual(sourceTargetAfterCopy, sourceTarget)
     }
+}
+
+@available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
+extension FileSystemTests {
+    fileprivate func makeEmptyTemporaryDirectory(_ function: String = #function) async throws -> NIOFilePath {
+        let path = try await self.fs.temporaryFilePath(function)
+        try await self.fs.createDirectory(at: path, withIntermediateDirectories: false)
+        self.addTeardownBlock { [fs = self.fs] in
+            try await fs.removeItem(at: path, strategy: .platformDefault, recursively: true)
+        }
+        return path
+    }
+
+    fileprivate func namesOfItems(inDirectoryAt path: NIOFilePath) async throws -> [String] {
+        try await self.fs.withDirectoryHandle(atPath: path) { directory in
+            try await directory.listContents().reduce(into: []) { $0.append($1.name) }
+        }.sorted()
+    }
+
+    #if canImport(Glibc) || canImport(Musl)
+    fileprivate static func supportsUnnamedTemporaryFiles(in directory: NIOFilePath) -> Bool {
+        guard
+            let descriptor = try? FileDescriptor.open(
+                directory.underlying,
+                .writeOnly,
+                options: [.temporaryFile],
+                permissions: .ownerReadWrite
+            )
+        else {
+            return false
+        }
+        try? descriptor.close()
+        return true
+    }
+    #endif
 }
