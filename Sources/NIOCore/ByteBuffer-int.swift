@@ -174,28 +174,32 @@ extension UInt32 {
     /// to malloc on all platforms.
     @inlinable
     func nextPowerOf2ClampedToMax() -> UInt32 {
+        #if arch(arm) || arch(i386) || arch(arm64_32) || arch(wasm32)
+        // on 32-bit platforms we can't make use of a whole UInt32.max (as it doesn't fit in an Int)
+        return self._nextPowerOf2Clamped(to: UInt32(Int.max))
+        #else
+        // on 64-bit platforms we're good
+        return self._nextPowerOf2Clamped(to: UInt32.max)
+        #endif
+    }
+
+    @inlinable
+    internal func _nextPowerOf2Clamped(to max: UInt32) -> UInt32 {
         guard self > 0 else {
             return 1
         }
 
         var n = self
-
-        #if arch(arm) || arch(i386) || arch(arm64_32) || arch(wasm32)
-        // on 32-bit platforms we can't make use of a whole UInt32.max (as it doesn't fit in an Int)
-        let max = UInt32(Int.max)
-        #else
-        // on 64-bit platforms we're good
-        let max = UInt32.max
-        #endif
-
         n -= 1
         n |= n >> 1
         n |= n >> 2
         n |= n >> 4
         n |= n >> 8
         n |= n >> 16
-        if n != max {
+        if n < max {
             n += 1
+        } else {
+            n = max
         }
 
         return n
