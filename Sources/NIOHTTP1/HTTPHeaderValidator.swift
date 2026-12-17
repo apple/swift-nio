@@ -31,7 +31,7 @@ public final class NIOHTTPRequestHeadersValidator: ChannelOutboundHandler, Remov
     public func write(context: ChannelHandlerContext, data: NIOAny, promise: EventLoopPromise<Void>?) {
         switch NIOHTTPRequestHeadersValidator.unwrapOutboundIn(data) {
         case .head(let head):
-            guard Self.uriOnlyContainsAllowedCharacters(head.uri), head.method.isValidToSend,
+            guard Self.uriOnlyContainsAllowedCharacters(head.uri), !head.uri.isEmpty, head.method.isValidToSend,
                 head.headers.areValidToSend
             else {
                 promise?.fail(HTTPParserError.invalidHeaderToken)
@@ -239,8 +239,10 @@ extension HTTPMethod {
             //                / "+" / "-" / "." / "^" / "_" / "`" / "|" / "~"
             //                / DIGIT / ALPHA
             //                ; any VCHAR, except delimiters
+            //
+            // The token rule requires at least one character (1*tchar), so an empty method is invalid.
 
-            value.utf8.allSatisfy { byte in
+            !value.isEmpty && value.utf8.allSatisfy { byte in
                 switch byte {
                 case  // ALPHA
                 UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"),
@@ -325,7 +327,7 @@ extension HTTPResponseStatus {
             .networkAuthenticationRequired:
             true
 
-        case .custom(_, let reasonPhrase):
+        case .custom(let code, let reasonPhrase):
             // The spec in [RFC 9112](https://datatracker.ietf.org/doc/html/rfc9112#section-4) defines the valid
             // characters as the following:
             //
@@ -334,8 +336,11 @@ extension HTTPResponseStatus {
             //
             // obs-text      = %x80-FF
             // ```
+            //
+            // Additionally, RFC 9110 defines status-code as 3DIGIT (100-599), so we validate
+            // the numeric range here as well.
 
-            reasonPhrase.utf8.allSatisfy { byte in
+            (100...999).contains(code) && reasonPhrase.utf8.allSatisfy { byte in
                 switch byte {
                 case 9,  // HTAB
                     32,  // SP
