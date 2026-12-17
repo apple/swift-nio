@@ -884,3 +884,79 @@ extension EmbeddedChannel {
         try self.writeInbound(request)
     }
 }
+
+
+@Suite struct HTTPHeaderValidationBoundsTests {
+    @Test func emptyMethodIsRejected() throws {
+        let channel = EmbeddedChannel()
+        try channel.pipeline.syncOperations.addHTTPClientHandlers()
+        let request = HTTPRequestHead(
+            version: .http1_1,
+            method: .RAW(value: ""),
+            uri: "/",
+            headers: HTTPHeaders([("Host", "example.com")])
+        )
+        let error = #expect(throws: HTTPParserError.self) {
+            try channel.writeOutbound(HTTPClientRequestPart.head(request))
+        }
+        #expect(error == .invalidHeaderToken)
+        _ = try? channel.finish()
+    }
+
+    @Test func emptyUriIsRejected() throws {
+        let channel = EmbeddedChannel()
+        try channel.pipeline.syncOperations.addHTTPClientHandlers()
+        let request = HTTPRequestHead(
+            version: .http1_1,
+            method: .GET,
+            uri: "",
+            headers: HTTPHeaders([("Host", "example.com")])
+        )
+        let error = #expect(throws: HTTPParserError.self) {
+            try channel.writeOutbound(HTTPClientRequestPart.head(request))
+        }
+        #expect(error == .invalidHeaderToken)
+        _ = try? channel.finish()
+    }
+
+    @Test func emptyHeaderNameIsRejected() throws {
+        let channel = EmbeddedChannel()
+        try channel.pipeline.syncOperations.addHTTPClientHandlers()
+        let request = HTTPRequestHead(
+            version: .http1_1,
+            method: .GET,
+            uri: "/",
+            headers: HTTPHeaders([("Host", "example.com"), ("", "x")])
+        )
+        let error = #expect(throws: HTTPParserError.self) {
+            try channel.writeOutbound(HTTPClientRequestPart.head(request))
+        }
+        #expect(error == .invalidHeaderToken)
+        _ = try? channel.finish()
+    }
+
+    @Test func customStatusCodesAreRangeChecked() throws {
+        let cases: [(UInt, Bool)] = [(0, false), (99, false), (100, true), (999, true), (1000, false)]
+        for (code, allowed) in cases {
+            let channel = EmbeddedChannel()
+            try channel.pipeline.syncOperations.configureHTTPServerPipeline(withErrorHandling: false)
+            try channel.primeForResponse()
+            let response = HTTPResponseHead(
+                version: .http1_1,
+                status: .custom(code: code, reasonPhrase: "Test"),
+                headers: HTTPHeaders([("transfer-encoding", "chunked")])
+            )
+            if allowed {
+                #expect(throws: Never.self) {
+                    try channel.writeOutbound(HTTPServerResponsePart.head(response))
+                }
+            } else {
+                let error = #expect(throws: HTTPParserError.self) {
+                    try channel.writeOutbound(HTTPServerResponsePart.head(response))
+                }
+                #expect(error == .invalidHeaderToken)
+            }
+            _ = try? channel.finish()
+        }
+    }
+}
