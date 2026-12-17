@@ -596,7 +596,6 @@ public struct ByteBuffer {
         targetPtr.copyMemory(from: bytes)
     }
 
-    #if compiler(>=6.2)
     @inlinable
     @available(macOS 10.14.4, iOS 12.2, watchOS 5.2, tvOS 12.2, visionOS 1.0, *)
     mutating func _setBytes(_ bytes: RawSpan, at index: _Index) -> _Capacity {
@@ -622,7 +621,6 @@ public struct ByteBuffer {
             targetPtr.copyMemory(from: $0)
         }
     }
-    #endif
 
     @inline(never)
     @inlinable
@@ -851,7 +849,6 @@ public struct ByteBuffer {
         return try body(.init(rebasing: self._slicedStorageBuffer[range]))
     }
 
-    #if compiler(>=6.2)
     /// Provides safe high-performance read-only access to the readable bytes of this buffer.
     @inlinable
     @available(macOS 10.14.4, iOS 12.2, watchOS 5.2, tvOS 12.2, visionOS 1.0, *)
@@ -922,7 +919,6 @@ public struct ByteBuffer {
             return span.byteCount
         }
     }
-    #endif
 
     /// Yields the bytes currently writable (`bytesWritable` = `capacity` - `writerIndex`). Before reading those bytes you must first
     /// write to them otherwise you will trigger undefined behaviour. The writer index will remain unchanged.
@@ -1345,7 +1341,6 @@ extension ByteBuffer {
         Int(self._setBytes(bytes, at: _toIndex(index)))
     }
 
-    #if compiler(>=6.2)
     /// Copy `bytes` from a `RawSpan` into the `ByteBuffer` at `index`. Does not move the writer index.
     @discardableResult
     @inlinable
@@ -1353,7 +1348,6 @@ extension ByteBuffer {
     public mutating func setBytes(_ bytes: RawSpan, at index: Int) -> Int {
         Int(self._setBytes(bytes, at: _toIndex(index)))
     }
-    #endif
 
     /// Move the reader index forward by `offset` bytes.
     ///
