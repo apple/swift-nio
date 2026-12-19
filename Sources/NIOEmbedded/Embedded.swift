@@ -407,9 +407,9 @@ public final class EmbeddedEventLoop: EventLoop, CustomStringConvertible {
     static let strictModeEnabled: Bool = {
         for ciVar in ["SWIFTNIO_STRICT", "SWIFTNIO_CI", "SWIFTNIO_STRICT_EMBEDDED"] {
             #if os(Windows)
-            let env = Windows.getenv("SWIFTNIO_STRICT")
+            let env = Windows.getenv(ciVar)
             #else
-            let env = getenv("SWIFTNIO_STRICT").flatMap { String(cString: $0) }
+            let env = getenv(ciVar).flatMap { String(cString: $0) }
             #endif
             switch env?.lowercased() {
             case "true", "y", "yes", "on", "1":
