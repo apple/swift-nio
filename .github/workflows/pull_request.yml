@@ -28,6 +28,10 @@ jobs:
     with:
       docs_check_targets: "NIOFileSystem _NIOFileSystem"
       docs_check_additional_arguments: "--Wwarning org.swift.docc.unresolvedTopicReference"
+      # `soundness.yml` has a workflow-level concurrency group with `cancel-in-progress: true`, built from the caller's
+      # workflow name, the ref and this suffix. Without a distinct suffix both `soundness` calls share one group and
+      # the later one cancels the earlier one (which cancels all of its checks).
+      concurrency_group_suffix: "filesystem-docs"
       # Only the docs check is per-target. The other checks are repository-wide, so the `soundness` job above already
       # runs them over these modules' files as well; disable them here so they don't run twice.
       api_breakage_check_enabled: false
