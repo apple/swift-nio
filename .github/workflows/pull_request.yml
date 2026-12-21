@@ -13,6 +13,11 @@ jobs:
     uses: swiftlang/github-workflows/.github/workflows/soundness.yml@0.0.19
     with:
       license_header_check_project_name: "SwiftNIO"
+      # Workaround for the docs check failing on doc comments we don't own: `swift-system` documents `FilePath`
+      # (which `_NIOFileSystem` re-exports) with `doc://com.apple.documentation/...` links that DocC can't resolve on
+      # Linux. The check always passes `--warnings-as-errors`, so downgrade unresolved links back to warnings.
+      # See https://github.com/apple/swift-system/issues/224 and https://github.com/swiftlang/swift-docc/issues/419
+      docs_check_additional_arguments: "--Wwarning org.swift.docc.unresolvedTopicReference"
 
   unit-tests:
     name: Unit tests
