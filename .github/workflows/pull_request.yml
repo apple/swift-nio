@@ -13,11 +13,31 @@ jobs:
     uses: swiftlang/github-workflows/.github/workflows/soundness.yml@0.0.19
     with:
       license_header_check_project_name: "SwiftNIO"
-      # Workaround for the docs check failing on doc comments we don't own: `swift-system` documents `FilePath`
-      # (which `_NIOFileSystem` re-exports) with `doc://com.apple.documentation/...` links that DocC can't resolve on
-      # Linux. The check always passes `--warnings-as-errors`, so downgrade unresolved links back to warnings.
-      # See https://github.com/apple/swift-system/issues/224 and https://github.com/swiftlang/swift-docc/issues/419
+      # `NIOFileSystem` and `_NIOFileSystem` are checked by `soundness-docs-filesystem` below.
+      docs_check_targets: "NIO NIOConcurrencyHelpers NIOCore NIOEmbedded NIOFoundationCompat NIOHTTP1 NIOPosix NIOTLS NIOWebSocket NIOTestUtils"
+
+  # Workaround: docs check for the FileSystem modules only, with unresolved links downgraded to warnings.
+  # On Swift 6.4+ their symbol graphs include the symbols they re-export from `swift-system`, whose doc comments contain
+  # `doc://com.apple.documentation/...` links that DocC can't resolve on Linux. The docs check always passes
+  # `--warnings-as-errors` and the diagnostic can't be told apart from a genuinely broken link, so keep this scoped to
+  # these two targets and everything else strict. Remove once this is fixed upstream and use the `soundness` job above.
+  # See https://github.com/apple/swift-system/issues/224 and https://github.com/swiftlang/swift-docc/issues/419
+  soundness-docs-filesystem:
+    name: Soundness (FileSystem docs)
+    uses: swiftlang/github-workflows/.github/workflows/soundness.yml@0.0.19
+    with:
+      docs_check_targets: "NIOFileSystem _NIOFileSystem"
       docs_check_additional_arguments: "--Wwarning org.swift.docc.unresolvedTopicReference"
+      # Only the docs check is per-target. The other checks are repository-wide, so the `soundness` job above already
+      # runs them over these modules' files as well; disable them here so they don't run twice.
+      api_breakage_check_enabled: false
+      unacceptable_language_check_enabled: false
+      license_header_check_enabled: false
+      broken_symlink_check_enabled: false
+      format_check_enabled: false
+      shell_check_enabled: false
+      yamllint_check_enabled: false
+      python_lint_check_enabled: false
 
   unit-tests:
     name: Unit tests
