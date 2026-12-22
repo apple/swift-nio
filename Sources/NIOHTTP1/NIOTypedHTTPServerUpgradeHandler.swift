@@ -175,7 +175,7 @@ public final class NIOTypedHTTPServerUpgradeHandler<UpgradeResult: Sendable>: Ch
 
     private func channelRead(context: ChannelHandlerContext, requestPart: HTTPServerRequestPart) {
         switch self.stateMachine.channelReadRequestPart(requestPart) {
-        case .failUpgradePromise(let error):
+        case .fireErrorCaughtAndRemoveHandler(let error):
             self.upgradeResultPromise.fail(error)
             context.fireErrorCaught(error)
             context.pipeline.syncOperations.removeHandler(self, promise: nil)

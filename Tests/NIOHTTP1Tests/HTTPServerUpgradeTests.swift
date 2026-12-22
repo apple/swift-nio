@@ -1957,18 +1957,136 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         )
         let data = HTTPServerRequestPart.body(channel.allocator.buffer(string: "hello"))
 
-        XCTAssertNoThrow(try channel.pipeline.addHandler(handler).wait())
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(handler))
+
+        let upgradeResult = NIOLockedValueBox<Result<Bool, any Error>?>(nil)
+        handler.upgradeResultFuture.whenComplete { result in
+            upgradeResult.withLockedValue { $0 = result }
+        }
 
         XCTAssertThrowsError(try channel.writeInbound(data)) { error in
             XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
         }
 
-        // The upgrade result future must be failed with the same error, and the handler
-        // must have removed itself from the pipeline instead of lingering there silently.
-        XCTAssertThrowsError(try handler.upgradeResultFuture.wait()) { error in
+        XCTAssertThrowsError(try upgradeResult.withLockedValue { try $0?.get() }) { error in
             XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
         }
         try channel.pipeline.assertDoesNotContain(handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self)
+    }
+
+    /// Builds a `POST` request head that asks to upgrade to `myproto`.
+    private func makeUpgradingPOSTHead() -> HTTPServerRequestPart {
+        var headers = HTTPHeaders()
+        headers.add(name: "Upgrade", value: "myproto")
+        headers.add(name: "Connection", value: "upgrade")
+        headers.add(name: "Content-Length", value: "5")
+        return .head(HTTPRequestHead(version: .http1_1, method: .POST, uri: "/", headers: headers))
+    }
+
+    func testTypedUpgradeHandlerBarfsOnBodyWhileAwaitingUpgrader() throws {
+        let channel = EmbeddedChannel()
+        defer {
+            XCTAssertEqual(true, try? channel.finish().isClean)
+        }
+
+        // The upgrader's buildUpgradeResponse stays pending, so the handler sits in `.awaitingUpgrader`.
+        let buildResponsePromise = channel.eventLoop.makePromise(of: HTTPHeaders.self)
+        let handler = NIOTypedHTTPServerUpgradeHandler<Bool>(
+            httpEncoder: HTTPResponseEncoder(),
+            extraHTTPHandlers: [],
+            upgradeConfiguration: .init(
+                upgraders: [
+                    SuccessfulUpgrader(
+                        forProtocol: "myproto",
+                        requiringHeaders: [],
+                        buildUpgradeResponseFuture: { _, _ in buildResponsePromise.futureResult },
+                        onUpgradeComplete: { _ in XCTFail("upgrade called") }
+                    )
+                ],
+                notUpgradingCompletionHandler: { channel in
+                    XCTFail("notUpgradingCompletionHandler called")
+                    return channel.eventLoop.makeSucceededFuture(false)
+                }
+            )
+        )
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(handler))
+
+        let upgradeResult = NIOLockedValueBox<Result<Bool, any Error>?>(nil)
+        handler.upgradeResultFuture.whenComplete { result in
+            upgradeResult.withLockedValue { $0 = result }
+            // Re-enter while the handler is still in the pipeline: resolving the pending
+            // buildUpgradeResponse must not resurrect the upgrade after it has failed.
+            buildResponsePromise.succeed(HTTPHeaders())
+        }
+
+        XCTAssertNoThrow(try channel.writeInbound(self.makeUpgradingPOSTHead()))
+        XCTAssertNil(upgradeResult.withLockedValue { $0 })
+
+        let body = HTTPServerRequestPart.body(channel.allocator.buffer(string: "hello"))
+        XCTAssertThrowsError(try channel.writeInbound(body)) { error in
+            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
+        }
+
+        XCTAssertThrowsError(try upgradeResult.withLockedValue { try $0?.get() }) { error in
+            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
+        }
+        try channel.pipeline.assertDoesNotContain(handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self)
+        // No `101 Switching Protocols` may have been sent.
+        XCTAssertNil(try channel.readOutbound(as: HTTPServerResponsePart.self))
+    }
+
+    func testTypedUpgradeHandlerBarfsOnBodyWhileUpgraderReady() throws {
+        let channel = EmbeddedChannel()
+        defer {
+            XCTAssertEqual(true, try? channel.finish().isClean)
+        }
+
+        // buildUpgradeResponse succeeds immediately, so after the head the handler is in `.upgraderReady`
+        // waiting for the request end.
+        let handler = NIOTypedHTTPServerUpgradeHandler<Bool>(
+            httpEncoder: HTTPResponseEncoder(),
+            extraHTTPHandlers: [],
+            upgradeConfiguration: .init(
+                upgraders: [
+                    SuccessfulUpgrader(
+                        forProtocol: "myproto",
+                        requiringHeaders: [],
+                        onUpgradeComplete: { _ in XCTFail("upgrade called") }
+                    )
+                ],
+                notUpgradingCompletionHandler: { channel in
+                    XCTFail("notUpgradingCompletionHandler called")
+                    return channel.eventLoop.makeSucceededFuture(false)
+                }
+            )
+        )
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(handler))
+
+        let upgradeResult = NIOLockedValueBox<Result<Bool, any Error>?>(nil)
+        handler.upgradeResultFuture.whenComplete { [channel] result in
+            upgradeResult.withLockedValue { $0 = result }
+            // Re-enter while the handler is still in the pipeline: delivering the request end now
+            // must not start the upgrade, because it has already failed.
+            channel.pipeline.fireChannelRead(HTTPServerRequestPart.end(nil))
+        }
+
+        XCTAssertNoThrow(try channel.writeInbound(self.makeUpgradingPOSTHead()))
+        XCTAssertNil(upgradeResult.withLockedValue { $0 })
+
+        let body = HTTPServerRequestPart.body(channel.allocator.buffer(string: "hello"))
+        XCTAssertThrowsError(try channel.writeInbound(body)) { error in
+            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
+        }
+
+        XCTAssertThrowsError(try upgradeResult.withLockedValue { try $0?.get() }) { error in
+            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
+        }
+        try channel.pipeline.assertDoesNotContain(handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self)
+        // The re-entrant `.end` is passed through untouched, and no `101 Switching Protocols` was sent.
+        XCTAssertNoThrow(
+            XCTAssertEqual(.end(nil), try channel.readInbound(as: HTTPServerRequestPart.self))
+        )
+        XCTAssertNil(try channel.readOutbound(as: HTTPServerResponsePart.self))
     }
 
     // - MARK: The following tests are all overridden from the base class since they slightly differ in behaviour

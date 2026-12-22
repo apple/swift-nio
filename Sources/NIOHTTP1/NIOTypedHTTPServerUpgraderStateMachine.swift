@@ -140,7 +140,7 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
 
     @usableFromInline
     enum ChannelReadRequestPartAction {
-        case failUpgradePromise(Error)
+        case fireErrorCaughtAndRemoveHandler(Error)
         case runNotUpgradingInitializer
         case startUpgrading(
             upgrader: any NIOTypedHTTPServerProtocolUpgrader<UpgradeResult>,
@@ -163,7 +163,8 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
             guard case .head(let head) = requestPart else {
                 // The first data that we saw was not a head. This is a protocol error and we are just going to
                 // fail upgrading
-                return .failUpgradePromise(HTTPServerUpgradeErrors.invalidHTTPOrdering)
+                self.state = .finished
+                return .fireErrorCaughtAndRemoveHandler(HTTPServerUpgradeErrors.invalidHTTPOrdering)
             }
 
             // Ok, we have a HTTP head. Check if it's an upgrade.
@@ -197,18 +198,20 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
         case .awaitingUpgrader(let awaitingUpgrader):
             switch (awaitingUpgrader.seenFirstRequest, requestPart) {
             case (true, _):
-                // This is weird we are seeing more requests parts after we have seen an end
-                // Let's fail upgrading
-                return .failUpgradePromise(HTTPServerUpgradeErrors.invalidHTTPOrdering)
+                // `channelReadData` buffers everything once the request end has been seen, so we can never
+                // see another request part here.
+                fatalError("Internal inconsistency in HTTPServerUpgradeStateMachine")
 
             case (false, .head):
                 // This is weird we are seeing another head but haven't seen the end for the request before
-                return .failUpgradePromise(HTTPServerUpgradeErrors.invalidHTTPOrdering)
+                self.state = .finished
+                return .fireErrorCaughtAndRemoveHandler(HTTPServerUpgradeErrors.invalidHTTPOrdering)
 
             case (false, .body):
                 // This is weird we are seeing body parts for a request that indicated that it wanted
                 // to upgrade.
-                return .failUpgradePromise(HTTPServerUpgradeErrors.invalidHTTPOrdering)
+                self.state = .finished
+                return .fireErrorCaughtAndRemoveHandler(HTTPServerUpgradeErrors.invalidHTTPOrdering)
 
             case (false, .end):
                 // Okay we got the end as expected. Just gotta store this in our state.
@@ -220,12 +223,14 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
             switch requestPart {
             case .head:
                 // This is weird we are seeing another head but haven't seen the end for the request before
-                return .failUpgradePromise(HTTPServerUpgradeErrors.invalidHTTPOrdering)
+                self.state = .finished
+                return .fireErrorCaughtAndRemoveHandler(HTTPServerUpgradeErrors.invalidHTTPOrdering)
 
             case .body:
                 // This is weird we are seeing body parts for a request that indicated that it wanted
                 // to upgrade.
-                return .failUpgradePromise(HTTPServerUpgradeErrors.invalidHTTPOrdering)
+                self.state = .finished
+                return .fireErrorCaughtAndRemoveHandler(HTTPServerUpgradeErrors.invalidHTTPOrdering)
 
             case .end:
                 // Okay we got the end as expected and our upgrader is ready so let's start upgrading
