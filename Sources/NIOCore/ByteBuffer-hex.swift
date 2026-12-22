@@ -147,7 +147,7 @@ extension ByteBuffer {
     /// Return a `String` of space delimited hexadecimal digits of the readable bytes in the buffer,
     /// in a format that's compatible with `xxd -r -p`, but clips the output to the max length of `maxBytes` bytes.
     /// If the dump contains more than the `maxBytes` bytes, this function will return the first `maxBytes/2`
-    /// and the last `maxBytes/2` of that, replacing the rest with `...`, that is, `01 02 03 ... 09 11 12`.
+    /// and the last `maxBytes/2` of that, replacing the rest with `...`, such as `01 02 03 ... 09 11 12`.
     ///
     /// - Parameters:
     ///   - maxBytes: The maximum amount of bytes presented in the dump.
@@ -167,7 +167,7 @@ extension ByteBuffer {
     /// analog to `.plain` format but without whitespaces and clips the output to the max length of `maxBytes` bytes.
     /// This format guarantees not to emmit whitespaces.
     /// If the dump contains more than the `maxBytes` bytes, this function will return the first `maxBytes/2`
-    /// and the last `maxBytes/2` of that, replacing the rest with `...`, that is, `010203...091112`.
+    /// and the last `maxBytes/2` of that, replacing the rest with `...`, such as `010203...091112`.
     ///
     /// - Parameters:
     ///   - maxBytes: The maximum amount of bytes presented in the dump.
@@ -328,7 +328,7 @@ extension ByteBuffer {
     /// Returns a hex dump of  this `ByteBuffer` in a preferred `HexDumpFormat`.
     ///
     /// `hexDump` provides several formats:
-    ///   - `.plain` — plain hex dump format with hex bytes separated by spaces, that is, `48 65 6c 6c 6f` for `Hello`. This format is compatible with `xxd -r`.
+    ///   - `.plain` — plain hex dump format with hex bytes separated by spaces, such as `48 65 6c 6c 6f` for `Hello`. This format is compatible with `xxd -r`.
     ///   - `.plain(maxBytes: Int)` — like `.plain`, but clipped to maximum bytes dumped.
     ///   - `.compact` — plain hexd dump without whitespaces.
     ///   - `.compact(maxBytes: Int)` — like `.compact`, but  clipped to maximum bytes dumped.

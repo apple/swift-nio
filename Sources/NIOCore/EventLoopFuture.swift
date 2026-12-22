@@ -237,7 +237,7 @@ public struct EventLoopPromise<Value> {
     /// This method is equivalent to invoking `future.cascade(to: promise)`,
     /// but sometimes may read better than its cascade counterpart.
     ///
-    /// - Note: The `Value` must be `Sendable` since the isolation domains of the passed future and this promise might differ i.e.
+    /// - Note: The `Value` must be `Sendable` since the isolation domains of the passed future and this promise might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameters:
@@ -1000,7 +1000,7 @@ extension EventLoopFuture {
     /// of results. If either one fails, the combined `EventLoopFuture` will fail with
     /// the first error encountered.
     ///
-    /// - Note: The `NewValue` must be `Sendable` since the isolation domains of this future and the other future might differ i.e.
+    /// - Note: The `NewValue` must be `Sendable` since the isolation domains of this future and the other future might differ, that is,
     /// they might be bound to different event loops.
     @preconcurrency
     @inlinable
@@ -1077,7 +1077,7 @@ extension EventLoopFuture {
     /// }.cascade(to: userPromise)
     /// ```
     ///
-    /// - Note: The `Value` must be `Sendable` since the isolation domains of this future and the promise might differ i.e.
+    /// - Note: The `Value` must be `Sendable` since the isolation domains of this future and the promise might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameter promise: The `EventLoopPromise` to fulfill with the results of this future.
@@ -1105,7 +1105,7 @@ extension EventLoopFuture {
     /// doWorkReturningInt().map({ $0 >= 0 }).cascade(to: boolPromise)
     /// ```
     ///
-    /// - Note: The `Value` must be `Sendable` since the isolation domains of this future and the promise might differ i.e.
+    /// - Note: The `Value` must be `Sendable` since the isolation domains of this future and the promise might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameter promise: The `EventLoopPromise` to fulfill when a successful result is available.
@@ -1215,7 +1215,7 @@ extension EventLoopFuture {
     /// `EventLoopFuture` objects will no longer be waited for. This function therefore fails fast: once
     /// a failure is encountered, it will immediately fail the overall EventLoopFuture.
     ///
-    /// - Note: The `Value` and `NewValue` must be `Sendable` since the isolation domains of this future and the other futures might differ i.e.
+    /// - Note: The `Value` and `NewValue` must be `Sendable` since the isolation domains of this future and the other futures might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameters:
@@ -1271,7 +1271,7 @@ extension EventLoopFuture {
     /// `EventLoopFuture` objects will no longer be waited for. This function therefore fails fast: once
     /// a failure is encountered, it will immediately fail the overall `EventLoopFuture`.
     ///
-    /// - Note: The `Value` and `InputValue` must be `Sendable` since the isolation domains of this future and the other futures might differ i.e.
+    /// - Note: The `Value` and `InputValue` must be `Sendable` since the isolation domains of this future and the other futures might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameters:
@@ -1319,7 +1319,7 @@ extension EventLoopFuture {
     /// `EventLoopFuture` objects will no longer be waited for. This function therefore fails fast: once
     /// a failure is encountered, it will immediately fail the overall `EventLoopFuture`.
     ///
-    /// - Note: The `Value` and `InputValue` must be `Sendable` since the isolation domains of this future and the other futures might differ i.e.
+    /// - Note: The `Value` and `InputValue` must be `Sendable` since the isolation domains of this future and the other futures might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameters:
@@ -1413,7 +1413,7 @@ extension EventLoopFuture {
     ///
     /// The returned `EventLoopFuture` will fail as soon as any of the futures fails.
     ///
-    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ i.e.
+    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameters:
@@ -1435,7 +1435,7 @@ extension EventLoopFuture {
     ///
     /// If the _results of all futures should be collected use `andAllComplete` instead.
     ///
-    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ i.e.
+    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameters:
@@ -1649,7 +1649,7 @@ extension EventLoopFuture {
     ///
     /// The returned `EventLoopFuture` always succeeds, regardless of any failures from the waiting futures.
     ///
-    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ i.e.
+    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// If it is desired to flatten them into a single `EventLoopFuture` that fails on the first `EventLoopFuture` failure,
@@ -1673,7 +1673,7 @@ extension EventLoopFuture {
     ///
     /// The promise will always be succeeded, regardless of the outcome of the futures.
     ///
-    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ i.e.
+    /// - Note: The `Value` must be `Sendable` since the isolation domains of the futures might differ, that is,
     /// they might be bound to different event loops.
     ///
     /// - Parameters:

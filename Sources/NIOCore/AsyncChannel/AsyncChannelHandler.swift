@@ -92,7 +92,7 @@ internal final class NIOAsyncChannelHandler<InboundIn: Sendable, ProducerElement
     ///
     /// The reference is retained until `channelActive` is fired. This avoids situations
     /// where `deinit` is called on the unfinished writer because the `Channel` was never returned
-    /// to the caller (for example, because a connect failed or or happy-eyeballs created multiple
+    /// to the caller (for example, because a connect failed or happy-eyeballs created multiple
     /// channels).
     ///
     /// Effectively `channelActive` is used at the point in time at which NIO cedes ownership of

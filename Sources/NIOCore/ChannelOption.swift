@@ -173,7 +173,7 @@ extension ChannelOptions {
         /// datagram `Channel`.
         ///
         /// Some datagram `Channel`s have extremely high datagram throughput. This can occur when the single datagram socket is encapsulating
-        /// many logical "connections" (for example, with QUIC) or when the datagram socket is simply serving an enormous number of consumers (e.g.
+        /// many logical "connections" (for example, with QUIC) or when the datagram socket is simply serving an enormous number of consumers (for example,
         /// with a public-facing DNS server). In this case the overhead of one syscall per datagram is profoundly limiting. Using this
         /// `ChannelOption` allows the `Channel` to read multiple datagrams at once.
         ///

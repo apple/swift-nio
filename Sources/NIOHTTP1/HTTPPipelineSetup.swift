@@ -225,7 +225,7 @@ extension ChannelPipeline {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     /// - Returns: An `EventLoopFuture` that will fire when the pipeline is configured.
     @preconcurrency
@@ -267,7 +267,7 @@ extension ChannelPipeline {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
@@ -313,7 +313,7 @@ extension ChannelPipeline {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
@@ -362,7 +362,7 @@ extension ChannelPipeline {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
@@ -707,7 +707,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     /// - Throws: If the pipeline could not be configured.
     public func configureHTTPServerPipeline(
@@ -747,7 +747,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     /// - Throws: If the pipeline could not be configured.
     @preconcurrency
@@ -793,7 +793,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
@@ -839,7 +839,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
@@ -888,7 +888,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
@@ -937,7 +937,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
@@ -989,7 +989,7 @@ extension ChannelPipeline.SynchronousOperations {
     ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
     ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
     ///         details.
-    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (for example,
     ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
