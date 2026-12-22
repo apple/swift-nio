@@ -172,6 +172,8 @@ extension UInt32 {
     /// Returns the next power of two unless that would overflow, in which case UInt32.max (on 64-bit systems) or
     /// Int32.max (on 32-bit systems) is returned. The returned value is always safe to be cast to Int and passed
     /// to malloc on all platforms.
+    ///
+    /// - Precondition: On 32-bit platforms, `self <= Int32.max`.
     @inlinable
     func nextPowerOf2ClampedToMax() -> UInt32 {
         self._nextPowerOf2Clamped(to: UInt32(clamping: Int.max))
@@ -179,6 +181,7 @@ extension UInt32 {
 
     @inlinable
     internal func _nextPowerOf2Clamped(to max: UInt32) -> UInt32 {
+        assert(max == UInt32(Int32.max) || max == UInt32.max)
         precondition(self <= max, "Requested capacity \(self) exceeds maximum capacity \(max)")
         guard self > 0 else {
             return 1
@@ -191,10 +194,8 @@ extension UInt32 {
         n |= n >> 4
         n |= n >> 8
         n |= n >> 16
-        if n < max {
+        if n != max {
             n += 1
-        } else {
-            n = max
         }
 
         return n

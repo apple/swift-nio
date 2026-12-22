@@ -12,6 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+import Testing
 import XCTest
 
 @testable import NIOCore
@@ -124,3 +125,16 @@ public final class IntegerTypesTest: XCTestCase {
         XCTAssertEqual("36028797018963968", _UInt56(UInt64(1) << 55).description)
     }
 }
+
+// Exit tests are available on macOS, Linux, FreeBSD, OpenBSD, and Windows; see
+// https://github.com/swiftlang/swift-testing/blob/main/Sources/Testing/Testing.docc/exit-testing.md
+#if compiler(>=6.2) && (os(macOS) || os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Windows))
+@Suite struct IntegerTypesCrashTests {
+    @Test func nextPowerOf2ClampedExceedingMaxTraps() async {
+        await #expect(processExitsWith: .failure) {
+            let max32 = UInt32(Int32.max)
+            _ = (max32 + 1)._nextPowerOf2Clamped(to: max32)
+        }
+    }
+}
+#endif
