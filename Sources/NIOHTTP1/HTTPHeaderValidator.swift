@@ -15,7 +15,7 @@ import NIOCore
 
 /// A ChannelHandler to validate that outbound request headers are spec-compliant.
 ///
-/// The HTTP RFCs constrain the bytes that are validly present within a HTTP/1.1 header block.
+/// The HTTP RFCs constrain the bytes that are validly present within an HTTP/1.1 header block.
 /// ``NIOHTTPRequestHeadersValidator`` polices this constraint and ensures that only valid header blocks
 /// are emitted on the network. If a header block is invalid, then ``NIOHTTPRequestHeadersValidator``
 /// will send a ``HTTPParserError/invalidHeaderToken``.
@@ -126,7 +126,7 @@ public final class NIOHTTPRequestHeadersValidator: ChannelOutboundHandler, Remov
 
 /// A ChannelHandler to validate that outbound response headers are spec-compliant.
 ///
-/// The HTTP RFCs constrain the bytes that are validly present within a HTTP/1.1 header block.
+/// The HTTP RFCs constrain the bytes that are validly present within an HTTP/1.1 header block.
 /// ``NIOHTTPResponseHeadersValidator`` polices this constraint and ensures that only valid header blocks
 /// are emitted on the network. If a header block is invalid, then ``NIOHTTPResponseHeadersValidator``
 /// will send a ``HTTPParserError/invalidHeaderToken``.

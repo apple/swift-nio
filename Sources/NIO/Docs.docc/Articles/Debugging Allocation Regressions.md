@@ -285,7 +285,7 @@ About to start merging stacks, hit enter to continue ...
 ```
 
 The tool refers to inputs `A` and `B` when merging, these correspond to the
-files printed in the summary (i.e. the first and second positional arguments
+files printed in the summary (that is, the first and second positional arguments
 passed to `merge`.) For each it prints the total number of allocations which
 haven't been filtered out in each file, the number of stacks in each file, and
 the unique stacks in each. In this case there are 22 stacks in `A` which aren't

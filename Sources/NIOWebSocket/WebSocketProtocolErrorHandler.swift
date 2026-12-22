@@ -17,7 +17,7 @@ import NIOCore
 /// `WebSocketFrameDecoder` and automatically generates protocol error responses.
 ///
 /// This `ChannelHandler` provides default error handling for basic errors in the
-/// WebSocket protocol, and can be used by users when custom behaviour is not required.
+/// WebSocket protocol, and can be used by users when custom behavior is not required.
 public final class WebSocketProtocolErrorHandler: ChannelInboundHandler {
     public typealias InboundIn = Never
     public typealias OutboundOut = WebSocketFrame

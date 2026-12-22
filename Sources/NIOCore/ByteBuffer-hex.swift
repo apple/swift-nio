@@ -23,7 +23,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(integer:)`. Or if you want to write multiple items into the
     ///         buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeHexEncodedBytes` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     public init(plainHexEncodedBytes string: String) throws {
         self = try ByteBufferAllocator().buffer(plainHexEncodedBytes: string)
     }
@@ -138,7 +138,7 @@ extension ByteBuffer {
 
     /// Return a `String` of space separated hexadecimal digits of the readable bytes in the buffer,
     /// in a format that's compatible with `xxd -r -p`.
-    /// `hexDumpPlain()` always dumps all readable bytes, i.e. from `readerIndex` to `writerIndex`,
+    /// `hexDumpPlain()` always dumps all readable bytes, that is, from `readerIndex` to `writerIndex`,
     /// so you should set those indices to desired location to get the offset and length that you need to dump.
     private func hexDumpPlain() -> String {
         self._hexDump(separateWithWhitespace: true)
@@ -147,7 +147,7 @@ extension ByteBuffer {
     /// Return a `String` of space delimited hexadecimal digits of the readable bytes in the buffer,
     /// in a format that's compatible with `xxd -r -p`, but clips the output to the max length of `maxBytes` bytes.
     /// If the dump contains more than the `maxBytes` bytes, this function will return the first `maxBytes/2`
-    /// and the last `maxBytes/2` of that, replacing the rest with `...`, i.e. `01 02 03 ... 09 11 12`.
+    /// and the last `maxBytes/2` of that, replacing the rest with `...`, that is, `01 02 03 ... 09 11 12`.
     ///
     /// - Parameters:
     ///   - maxBytes: The maximum amount of bytes presented in the dump.
@@ -157,7 +157,7 @@ extension ByteBuffer {
 
     /// Return a `String` of  hexadecimal digits of the readable bytes in the buffer,
     /// analog to `.plain` format but without whitespaces. This format guarantees not to emit whitespaces.
-    /// `hexDumpCompact()` always dumps all readable bytes, i.e. from `readerIndex` to `writerIndex`,
+    /// `hexDumpCompact()` always dumps all readable bytes, that is, from `readerIndex` to `writerIndex`,
     /// so you should set those indices to desired location to get the offset and length that you need to dump.
     private func hexDumpCompact() -> String {
         self._hexDump(separateWithWhitespace: false)
@@ -167,7 +167,7 @@ extension ByteBuffer {
     /// analog to `.plain` format but without whitespaces and clips the output to the max length of `maxBytes` bytes.
     /// This format guarantees not to emmit whitespaces.
     /// If the dump contains more than the `maxBytes` bytes, this function will return the first `maxBytes/2`
-    /// and the last `maxBytes/2` of that, replacing the rest with `...`, i.e. `010203...091112`.
+    /// and the last `maxBytes/2` of that, replacing the rest with `...`, that is, `010203...091112`.
     ///
     /// - Parameters:
     ///   - maxBytes: The maximum amount of bytes presented in the dump.
@@ -328,7 +328,7 @@ extension ByteBuffer {
     /// Returns a hex dump of  this `ByteBuffer` in a preferred `HexDumpFormat`.
     ///
     /// `hexDump` provides several formats:
-    ///   - `.plain` — plain hex dump format with hex bytes separated by spaces, i.e. `48 65 6c 6c 6f` for `Hello`. This format is compatible with `xxd -r`.
+    ///   - `.plain` — plain hex dump format with hex bytes separated by spaces, that is, `48 65 6c 6c 6f` for `Hello`. This format is compatible with `xxd -r`.
     ///   - `.plain(maxBytes: Int)` — like `.plain`, but clipped to maximum bytes dumped.
     ///   - `.compact` — plain hexd dump without whitespaces.
     ///   - `.compact(maxBytes: Int)` — like `.compact`, but  clipped to maximum bytes dumped.

@@ -873,7 +873,7 @@ public final class HTTPDecoder<In, Out>: ByteToMessageDecoder, HTTPDecoderDelega
 @available(*, unavailable)
 extension HTTPDecoder: Sendable {}
 
-/// Strategy to use when a HTTPDecoder is removed from a pipeline after a HTTP upgrade was detected.
+/// Strategy to use when an HTTPDecoder is removed from a pipeline after an HTTP upgrade was detected.
 public enum RemoveAfterUpgradeStrategy: Sendable {
     /// Forward all the remaining bytes that are currently buffered in the deccoder to the next handler in the pipeline.
     case forwardBytes
@@ -883,7 +883,7 @@ public enum RemoveAfterUpgradeStrategy: Sendable {
     case dropBytes
 }
 
-/// Strategy to use when a HTTPDecoder receives an informational HTTP response (1xx except 101)
+/// Strategy to use when an HTTPDecoder receives an informational HTTP response (1xx except 101)
 public struct NIOInformationalResponseStrategy: Hashable, Sendable {
     @usableFromInline
     enum Base: Sendable {

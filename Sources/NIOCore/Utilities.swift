@@ -81,7 +81,7 @@ public enum System: Sendable {
     /// This value can be used to help provide an estimate of how many threads to use with
     /// the `MultiThreadedEventLoopGroup`. The exact ratio between this number and the number
     /// of threads to use is a matter for the programmer, and can be determined based on the
-    /// specific execution behaviour of the program.
+    /// specific execution behavior of the program.
     ///
     /// On Linux the value returned will take account of cgroup or cpuset restrictions.
     /// The result will be rounded up to the nearest whole number where fractional CPUs have been assigned.

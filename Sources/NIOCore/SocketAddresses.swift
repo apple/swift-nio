@@ -365,7 +365,7 @@ public enum SocketAddress: CustomStringConvertible, Sendable {
     /// Create a new `SocketAddress` for an IP address in string form.
     ///
     /// Supports both IPv4 and IPv6 addresses. IPv6 addresses may include a scope ID
-    /// suffix (e.g., `"fe80::1%eth0"`) for link-local addresses; the scope ID will be
+    /// suffix (for example, `"fe80::1%eth0"`) for link-local addresses; the scope ID will be
     /// preserved in the resulting `sockaddr_in6.sin6_scope_id`.
     ///
     /// - Parameters:

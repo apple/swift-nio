@@ -28,7 +28,7 @@ import NIOCore
 ///
 /// It is worth noting that `kqueue`, `epoll` or `poll` returning claiming a file is readable does not mean that the
 /// data is already available in the kernel's memory. In other words, a `read` from a file can still block even if
-/// reported as readable. This behaviour is also documented behaviour:
+/// reported as readable. This behavior is also documented behavior:
 ///
 ///  - [`poll`](http://pubs.opengroup.org/onlinepubs/009695399/functions/poll.html): "Regular files shall always poll TRUE for reading and writing."
 ///  - [`epoll`](http://man7.org/linux/man-pages/man7/epoll.7.html): "epoll is simply a faster poll(2), and can be used wherever the latter is used since it shares the same semantics."

@@ -145,7 +145,7 @@ extension ByteBuffer {
     /// Write ASCII hexadecimal `string` into this `ByteBuffer` as raw bytes, decoding the hexadecimal & moving the writer index forward appropriately.
     /// This method will throw if the string input is not of the "plain" hex encoded format.
     /// - Parameters:
-    ///   - plainHexEncodedBytes: The hex encoded string to write. Plain hex dump format is hex bytes optionally separated by spaces, i.e. `48 65 6c 6c 6f` or `48656c6c6f` for `Hello`.
+    ///   - plainHexEncodedBytes: The hex encoded string to write. Plain hex dump format is hex bytes optionally separated by spaces, that is, `48 65 6c 6c 6f` or `48656c6c6f` for `Hello`.
     ///     This format is compatible with `xxd` CLI utility.
     /// - Returns: The number of bytes written.
     @discardableResult
@@ -700,7 +700,7 @@ extension ByteBuffer {
     ///
     /// - info: If you have access to a `Channel`, `ChannelHandlerContext`, or `ByteBufferAllocator` it is
     ///         recommended using `channel.allocator.buffer(capacity: 0)`. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init() {
         self = ByteBufferAllocator.zeroCapacityWithDefaultAllocator
@@ -715,7 +715,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(string:)`. Or if you want to write multiple items into the
     ///         buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeString` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init(string: String) {
         self = ByteBufferAllocator().buffer(string: string)
@@ -730,7 +730,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(substring:)`. Or if you want to write multiple items into
     ///         the buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeSubstring` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init(substring string: Substring) {
         self = ByteBufferAllocator().buffer(substring: string)
@@ -745,7 +745,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(staticString:)`. Or if you want to write multiple items into
     ///         the buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeStaticString` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init(staticString string: StaticString) {
         self = ByteBufferAllocator().buffer(staticString: string)
@@ -760,7 +760,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(bytes:)`. Or if you want to write multiple items into the
     ///         buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeBytes` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init<Bytes: Sequence>(bytes: Bytes) where Bytes.Element == UInt8 {
         self = ByteBufferAllocator().buffer(bytes: bytes)
@@ -776,7 +776,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(integer:)`. Or if you want to write multiple items into the
     ///         buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeInteger` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init<I: FixedWidthInteger>(integer: I, endianness: Endianness = .big, as: I.Type = I.self) {
         self = ByteBufferAllocator().buffer(integer: integer, endianness: endianness, as: `as`)
@@ -790,7 +790,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(repeating:count:)`. Or if you want to write multiple items
     ///         into the buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeRepeatingByte` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init(repeating byte: UInt8, count: Int) {
         self = ByteBufferAllocator().buffer(repeating: byte, count: count)
@@ -809,7 +809,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(buffer:)`. Or if you want to write multiple items into the
     ///         buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeImmutableBuffer` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init(buffer: ByteBuffer) {
         self = ByteBufferAllocator().buffer(buffer: buffer)
@@ -825,7 +825,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(dispatchData:)`. Or if you want to write multiple items into
     ///         the buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `writeDispatchData` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     @inlinable
     public init(dispatchData: DispatchData) {
         self = ByteBufferAllocator().buffer(dispatchData: dispatchData)
@@ -846,7 +846,7 @@ extension ByteBuffer {
     ///         recommend using `channel.allocator.buffer(capacity:initializingWith:)`. Or if you want to write multiple items into
     ///         the buffer use `channel.allocator.buffer(capacity: ...)` to allocate a `ByteBuffer` of the right
     ///         size followed by a `write(minimumWritableBytes:initializingWith:)` instead of using this method. This allows SwiftNIO to do
-    ///         accounting and optimisations of resources acquired for operations on a given `Channel` in the future.
+    ///         accounting and optimizations of resources acquired for operations on a given `Channel` in the future.
     ///
     /// - parameters:
     ///     - capacity: The minimum initial space to allocate for the buffer.

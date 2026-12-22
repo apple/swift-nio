@@ -17,13 +17,13 @@ If we prefix something with an underscore or put it into one of NIO's internal m
  - ✅ `channel.close(promise: nil)`
  - ❌ `channel._channelCore.flush0()`, underscored property
  - ❌ `import CNIOAtomics`, module name doesn't start with NIO
- - ❌ `ByteBuffer(_enableSuperSpecialAllocationMode: true)`, as the initialiser's first argument is underscored
+ - ❌ `ByteBuffer(_enableSuperSpecialAllocationMode: true)`, as the initializer's first argument is underscored
 
 ---
 
 ### 2. Conforming NIO types to protocols
 
-It is acceptable to conform NIO types to protocols _you control_, i.e. a protocol in _your codebase_. It is not acceptable to conform any NIO types to protocols in the standard library or outside of your control.
+It's acceptable to conform NIO types to protocols _you control_ --- that is, a protocol in _your codebase_. It isn't acceptable to conform any NIO types to protocols in the standard library or outside of your control.
 
 ##### What's the point of this restriction?
 
@@ -69,7 +69,7 @@ NIO might later add a member function/property with the same signature as yours.
 
 ## Promises the NIO team make
 
-Before releasing a new major version, i.e. SwiftNIO 3.0.0 we promise the following:
+Before releasing a new major version (such as SwiftNIO 3.0.0), we promise the following:
 
 ### 1. No global namespace additions that aren't prefixed
 

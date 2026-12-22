@@ -516,7 +516,7 @@ extension EventLoopFuture {
         /// If the callback cannot recover it should return a failed `EventLoopFuture`.
         ///
         /// - Note: The `Value` must be `Sendable` since the isolation domains of this future and the future returned from the callback
-        /// might differ i.e. they might be bound to different event loops.
+        /// might differ, that is, they might be bound to different event loops.
         ///
         /// - Parameters:
         ///   - callback: Function that will receive the error value of this `EventLoopFuture` and return

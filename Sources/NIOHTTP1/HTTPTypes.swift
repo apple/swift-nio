@@ -34,7 +34,7 @@ internal enum KeepAliveState {
     case unknown
 }
 
-/// A representation of the request line and header fields of a HTTP request.
+/// A representation of the request line and header fields of an HTTP request.
 public struct HTTPRequestHead: Equatable {
     private final class _Storage {
         var method: HTTPMethod
@@ -156,16 +156,16 @@ extension HTTPPart: Sendable where HeadT: Sendable, BodyT: Sendable {}
 
 extension HTTPPart: Equatable {}
 
-/// The components of a HTTP request from the view of a HTTP client.
+/// The components of an HTTP request from the view of an HTTP client.
 public typealias HTTPClientRequestPart = HTTPPart<HTTPRequestHead, IOData>
 
-/// The components of a HTTP request from the view of a HTTP server.
+/// The components of an HTTP request from the view of an HTTP server.
 public typealias HTTPServerRequestPart = HTTPPart<HTTPRequestHead, ByteBuffer>
 
-/// The components of a HTTP response from the view of a HTTP client.
+/// The components of an HTTP response from the view of an HTTP client.
 public typealias HTTPClientResponsePart = HTTPPart<HTTPResponseHead, ByteBuffer>
 
-/// The components of a HTTP response from the view of a HTTP server.
+/// The components of an HTTP response from the view of an HTTP server.
 public typealias HTTPServerResponsePart = HTTPPart<HTTPResponseHead, IOData>
 
 extension HTTPRequestHead {
@@ -184,7 +184,7 @@ extension HTTPResponseHead {
     }
 }
 
-/// A representation of the status line and header fields of a HTTP response.
+/// A representation of the status line and header fields of an HTTP response.
 public struct HTTPResponseHead: Equatable {
     private final class _Storage {
         var status: HTTPResponseStatus
@@ -702,9 +702,9 @@ public enum HTTPMethod: Equatable, Sendable {
     }
 }
 
-/// A structure representing a HTTP version.
+/// A structure representing an HTTP version.
 public struct HTTPVersion: Equatable, Sendable {
-    /// Create a HTTP version.
+    /// Create an HTTP version.
     ///
     /// - Parameter major: The major version number.
     /// - Parameter minor: The minor version number.

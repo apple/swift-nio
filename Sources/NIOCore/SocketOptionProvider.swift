@@ -46,7 +46,7 @@ import WinSDK
 /// These safe APIs are built on top of an "unsafe" API that is also exposed to
 /// users as part of this protocol. The "unsafe" API is unsafe in the same way
 /// that `UnsafePointer` is: incorrect use of the API allows all kinds of
-/// memory-unsafe behaviour. This API is necessary for socket options that NIO
+/// memory-unsafe behavior. This API is necessary for socket options that NIO
 /// does not have prior knowledge of, but wherever possible users are discouraged
 /// from using it.
 ///
@@ -73,8 +73,8 @@ public protocol SocketOptionProvider: _NIOPreconcurrencySendable {
     /// the safe functions defined by this protocol.
     ///
     /// - Parameters:
-    ///   - level: The socket option level, e.g. `SOL_SOCKET` or `IPPROTO_IP`.
-    ///   - name: The name of the socket option, e.g. `SO_REUSEADDR`.
+    ///   - level: The socket option level, for example, `SOL_SOCKET` or `IPPROTO_IP`.
+    ///   - name: The name of the socket option, for example, `SO_REUSEADDR`.
     ///   - value: The value to set the socket option to.
     /// - Returns: An `EventLoopFuture` that fires when the option has been set,
     ///     or if an error has occurred.
@@ -94,8 +94,8 @@ public protocol SocketOptionProvider: _NIOPreconcurrencySendable {
     /// the safe functions defined by this protocol.
     ///
     /// - Parameters:
-    ///   - level: The socket option level, e.g. `SOL_SOCKET` or `IPPROTO_IP`.
-    ///   - name: The name of the socket option, e.g. `SO_REUSEADDR`.
+    ///   - level: The socket option level, for example, `SOL_SOCKET` or `IPPROTO_IP`.
+    ///   - name: The name of the socket option, for example, `SO_REUSEADDR`.
     ///   - value: The value to set the socket option to.
     /// - Returns: An `EventLoopFuture` that fires when the option has been set,
     ///     or if an error has occurred.
@@ -115,8 +115,8 @@ public protocol SocketOptionProvider: _NIOPreconcurrencySendable {
     /// the safe functions defined by this protocol.
     ///
     /// - Parameters:
-    ///   - level: The socket option level, e.g. `SOL_SOCKET` or `IPPROTO_IP`.
-    ///   - name: The name of the socket option, e.g. `SO_REUSEADDR`.
+    ///   - level: The socket option level, for example, `SOL_SOCKET` or `IPPROTO_IP`.
+    ///   - name: The name of the socket option, for example, `SO_REUSEADDR`.
     /// - Returns: An `EventLoopFuture` containing the value of the socket option, or
     ///     any error that occurred while retrieving the socket option.
     @preconcurrency
@@ -134,8 +134,8 @@ public protocol SocketOptionProvider: _NIOPreconcurrencySendable {
     /// the safe functions defined by this protocol.
     ///
     /// - Parameters:
-    ///   - level: The socket option level, e.g. `SOL_SOCKET` or `IPPROTO_IP`.
-    ///   - name: The name of the socket option, e.g. `SO_REUSEADDR`.
+    ///   - level: The socket option level, for example, `SOL_SOCKET` or `IPPROTO_IP`.
+    ///   - name: The name of the socket option, for example, `SO_REUSEADDR`.
     /// - Returns: An `EventLoopFuture` containing the value of the socket option, or
     ///     any error that occurred while retrieving the socket option.
     @preconcurrency

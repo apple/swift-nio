@@ -126,14 +126,14 @@
 ///
 /// # Building a pipeline
 ///
-/// A user is supposed to have one or more `ChannelHandler`s in a `ChannelPipeline` to receive I/O events (e.g. read) and
-/// to request I/O operations (e.g. write and close).  For example, a typical server will have the following handlers
+/// A user is supposed to have one or more `ChannelHandler`s in a `ChannelPipeline` to receive I/O events (for example, read) and
+/// to request I/O operations (for example, write and close).  For example, a typical server will have the following handlers
 /// in each channel's pipeline, but your mileage may vary depending on the complexity and characteristics of the
 /// protocol and business logic:
 ///
-/// - Protocol Decoder - translates binary data (e.g. `ByteBuffer`) into a struct / class
-/// - Protocol Encoder - translates a struct / class into binary data (e.g. `ByteBuffer`)
-/// - Business Logic Handler - performs the actual business logic (e.g. database access)
+/// - Protocol Decoder - translates binary data (for example, `ByteBuffer`) into a struct / class
+/// - Protocol Encoder - translates a struct / class into binary data (for example, `ByteBuffer`)
+/// - Business Logic Handler - performs the actual business logic (for example, database access)
 ///
 /// # Thread safety
 ///
@@ -1188,7 +1188,7 @@ extension ChannelPipeline: @unchecked Sendable {}
 
 extension ChannelPipeline {
     /// Adds the provided channel handlers to the pipeline in the order given, taking account
-    /// of the behaviour of `ChannelHandler.add(first:)`.
+    /// of the behavior of `ChannelHandler.add(first:)`.
     ///
     /// - Parameters:
     ///   - handlers: The array of `ChannelHandler`s to be added.
@@ -1214,7 +1214,7 @@ extension ChannelPipeline {
     }
 
     /// Adds the provided channel handlers to the pipeline in the order given, taking account
-    /// of the behaviour of `ChannelHandler.add(first:)`.
+    /// of the behavior of `ChannelHandler.add(first:)`.
     ///
     /// - Parameters:
     ///   - handlers: One or more `ChannelHandler`s to be added.
@@ -1230,7 +1230,7 @@ extension ChannelPipeline {
     }
 
     /// Synchronously adds the provided `ChannelHandler`s to the pipeline in the order given, taking
-    /// account of the behaviour of `ChannelHandler.add(first:)`.
+    /// account of the behavior of `ChannelHandler.add(first:)`.
     ///
     /// - Important: Must be called on the `EventLoop`.
     /// - Parameters:
@@ -1251,7 +1251,7 @@ extension ChannelPipeline {
     }
 
     /// Synchronously adds the provided `ChannelHandler`s to the pipeline in the order given, taking
-    /// account of the behaviour of `ChannelHandler.add(first:)`.
+    /// account of the behavior of `ChannelHandler.add(first:)`.
     ///
     /// This duplicate of the above method exists to avoid needing to rebox the array of existentials
     /// from any (ChannelHandler & Sendable) to any ChannelHandler.
@@ -2057,7 +2057,7 @@ public enum ChannelPipelineError: Error {
 /// the event using the `ChannelHandlerContext`.
 ///
 /// Many events are instrumental for a `ChannelHandler`'s life-cycle and it is therefore very important to send them
-/// at the right point in time. Often, the right behaviour is to react to an event and then forward it to the next
+/// at the right point in time. Often, the right behavior is to react to an event and then forward it to the next
 /// `ChannelHandler`.
 public final class ChannelHandlerContext: ChannelInvoker {
     // visible for ChannelPipeline to modify
@@ -2562,12 +2562,12 @@ extension ChannelHandlerContext {
     /// Being able to capture `ChannelHandlerContext`s in `EventLoopFuture` callbacks is important in SwiftNIO programs.
     /// Of course, this is not always safe because the `EventLoopFuture` callbacks may run on other threads. SwiftNIO
     /// programmers therefore always had to manually arrange for those callbacks to run on the correct `EventLoop`
-    /// (i.e. `context.eventLoop`) which then made that construction safe.
+    /// (that is, `context.eventLoop`) which then made that construction safe.
     ///
     /// Newer Swift versions contain a static feature to automatically detect data races which of course can't detect
     /// the only _dynamically_ ``EventLoop`` a ``EventLoopFuture`` callback is running on. ``NIOLoopBound`` can be used
     /// to prove to the compiler that this is safe and in case it is not, ``NIOLoopBound`` will trap at runtime. This is
-    /// therefore dynamically enforce the correct behaviour.
+    /// therefore dynamically enforce the correct behavior.
     public var loopBound: NIOLoopBound<ChannelHandlerContext> {
         NIOLoopBound(self, eventLoop: self.eventLoop)
     }
@@ -2587,7 +2587,7 @@ extension ChannelHandlerContext {
     /// Synchronously remove the `ChannelHandler` with the given `ChannelHandlerContext`.
     ///
     /// - Note: This function must only be used from a `RemovableChannelHandler` to remove itself. Calling this method
-    ///         on any other `ChannelHandlerContext` leads to undefined behaviour.
+    ///         on any other `ChannelHandlerContext` leads to undefined behavior.
     ///
     /// - Parameters:
     ///    - removalToken: The removal token received from `RemovableChannelHandler.removeHandler`

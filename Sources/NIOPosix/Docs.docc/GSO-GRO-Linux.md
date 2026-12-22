@@ -8,18 +8,18 @@ Generic Segmentation Offload (GSO) and Generic Receive Offload (GRO) are Linux k
 
 SwiftNIO provides per-message APIs for both features, allowing dynamic control over segmentation and aggregation on a datagram-by-datagram basis. This offers more flexibility than channel-wide configuration, which requires static segment sizes known ahead of time.
 
-### What is Generic Segmentation Offload (GSO)?
+### Generic Segmentation Offload (GSO)
 
-GSO allows you to send a single large buffer (a "superbuffer") that the kernel automatically splits into multiple UDP datagrams of a specified segment size. Instead of your application creating many small datagrams, you write one superbuffer and let the kernel handle the segmentation efficiently.
+GSO lets you send a single large buffer (a “superbuffer”) that the kernel automatically splits into multiple UDP datagrams of a specified segment size. Instead of creating many small datagrams in your application, you write one superbuffer and let the kernel handle segmentation.
 
 **Benefits:**
 - Reduced application overhead by avoiding manual buffer segmentation
-- Lower CPU usage as the kernel or NIC performs the segmentation
+- Lower CPU usage as the kernel or NIC performs segmentation
 - Improved throughput for high-volume UDP applications
 
-### What is Generic Receive Offload (GRO)?
+### Generic Receive Offload (GRO)
 
-GRO is the reverse of GSO: the kernel aggregates multiple received UDP datagrams into a single larger buffer (again, a "superbuffer") before delivering it to your application. When enabled with per-message metadata, you receive information about the original segment size used for aggregation.
+GRO is the reverse of GSO: the kernel aggregates multiple received UDP datagrams into a single larger buffer (a “superbuffer”) before delivering it to your application. When enabled with per-message metadata, you also receive the original segment size used for aggregation.
 
 **Benefits:**
 - Fewer read syscalls and event loop iterations
@@ -141,23 +141,23 @@ let allocator = FixedSizeRecvByteBufferAllocator(capacity: 65536)  // 64KB buffe
 try await channel.setOption(.recvAllocator, value: allocator)
 ```
 
-If the receive buffer is too small, the kernel will not be able to aggregate as many datagrams, reducing the effectiveness of GRO.
+If the receive buffer is too small, the kernel can't aggregate as many datagrams, reducing the effectiveness of GRO.
 
-## Platform Requirements and Limitations
+## Platform requirements and limitations
 
-### Linux-Only Feature
+### Linux-only feature
 
-Per-message GSO and GRO are only supported on Linux. Attempting to use these features on other platforms will result in errors:
+Per-message GSO and GRO are supported only on Linux. Using them on other platforms fails with errors:
 
-- **GSO**: Writing an envelope with `segmentSize` set will fail the write promise with `ChannelError.operationUnsupported`
-- **GRO**: Setting `ChannelOptions.datagramReceiveSegmentSize` will fail with `ChannelError.operationUnsupported`
+- **GSO**: Writing an envelope with `segmentSize` set fails the write promise with `ChannelError.operationUnsupported`.
+- **GRO**: Setting `ChannelOptions.datagramReceiveSegmentSize` fails with `ChannelError.operationUnsupported`.
 
-### Kernel Version Requirements
+### Kernel version requirements
 
 - **GSO**: Requires Linux kernel 4.18 or newer
 - **GRO**: Requires Linux kernel 5.10 or newer
 
-### Runtime Support Detection
+### Detect runtime support
 
 Check for GSO and GRO support at runtime using the `System` APIs:
 
@@ -179,10 +179,8 @@ if System.supportsUDPReceiveOffload {
 }
 ```
 
-### Error Handling
+### Error handling
 
-Generally speaking, error handling for GSO and GRO is very similar to the error handling without them. An important note is that a single promise cannot handle individualised errors for the datagrams within the superbuffer. The kernel delivers only one return code for a given send or receive, which affects multiple datagrams within the superbuffer. However, it may not affect _all_ datagrams within the superbuffer,
-as the writes can be split. The result is that if the _final_ superbuffer write completes successfully the
-promise will be succeeded, even if errors occurred earlier.
+Error handling for GSO and GRO is similar to standard datagram error handling, with one key difference: a single promise can't report individualized errors for each datagram within a superbuffer. The kernel returns a single status for a send or receive covering multiple datagrams, and split writes may not affect _all_ datagrams in the superbuffer. If the _final_ superbuffer write succeeds, the promise succeeds even if earlier writes failed.
 
-In the event that you do not follow the steps above and attempt to use GSO on platforms that do not support it, the promise will fail with `.operationUnsupported` and no writes will be attempted.
+If you try to use GSO on an unsupported platform without checking support first, the promise fails with `.operationUnsupported` and no writes occur.

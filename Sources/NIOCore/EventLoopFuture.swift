@@ -324,7 +324,7 @@ extension EventLoopPromise: Equatable {}
 /// ```
 ///
 /// Note that this function returns immediately; the promise object will be given a value
-/// later on. This behaviour is common to Future/Promise implementations in many programming
+/// later on. This behavior is common to Future/Promise implementations in many programming
 /// languages. If you are unfamiliar with this kind of object, the following resources may be
 /// helpful:
 ///
@@ -542,7 +542,7 @@ extension EventLoopFuture {
     /// Note: In a sense, the `EventLoopFuture<NewValue>` is returned before it's created.
     ///
     /// - Note: The `NewValue` must be `Sendable` since the isolation domains of this future and the future returned from the callback
-    /// might differ i.e. they might be bound to different event loops.
+    /// might differ, that is, they might be bound to different event loops.
     ///
     /// - Parameters:
     ///   - callback: Function that will receive the value of this `EventLoopFuture` and return
@@ -628,7 +628,7 @@ extension EventLoopFuture {
     /// If your callback function throws, the returned `EventLoopFuture` will error.
     ///
     /// - Note: The `NewValue` must be `Sendable` since the isolation domains of this future and the future returned from the callback
-    /// might differ i.e. they might be bound to different event loops.
+    /// might differ, that is, they might be bound to different event loops.
     ///
     /// - Parameters:
     ///   - callback: Function that will receive the value of this `EventLoopFuture` and return
@@ -765,7 +765,7 @@ extension EventLoopFuture {
     /// If the callback cannot recover it should return a failed `EventLoopFuture`.
     ///
     /// - Note: The `Value` must be `Sendable` since the isolation domains of this future and the future returned from the callback
-    /// might differ i.e. they might be bound to different event loops.
+    /// might differ, that is, they might be bound to different event loops.
     ///
     /// - Parameters:
     ///   - callback: Function that will receive the error value of this `EventLoopFuture` and return
@@ -1835,7 +1835,7 @@ extension EventLoopFuture {
     ///
     /// It is common to want to "hop" event loops when you arrange some work: for example, you're closing one channel
     /// from another, and want to hop back when the close completes. This method lets you spell that requirement
-    /// succinctly. It also contains an optimisation for the case when the loop you're hopping *from* is the same as
+    /// succinctly. It also contains an optimization for the case when the loop you're hopping *from* is the same as
     /// the one you're hopping *to*, allowing you to avoid doing allocations in that case.
     ///
     /// - Note: The `Value` must be `Sendable` since it is shared with the isolation domain of the target event loop.

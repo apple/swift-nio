@@ -12,7 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-/// A configuration option that can be set on a `Channel` to configure different behaviour.
+/// A configuration option that can be set on a `Channel` to configure different behavior.
 public protocol ChannelOption: Equatable, _NIOPreconcurrencySendable {
     /// The type of the `ChannelOption`'s value.
     associatedtype Value: Sendable
@@ -104,8 +104,8 @@ extension ChannelOptions {
             /// Create a new `SocketOption`.
             ///
             /// - Parameters:
-            ///   - level: The level for the option as defined in `man setsockopt`, e.g. SO_SOCKET.
-            ///   - name: The name of the option as defined in `man setsockopt`, e.g. `SO_REUSEADDR`.
+            ///   - level: The level for the option as defined in `man setsockopt`, for example, SO_SOCKET.
+            ///   - name: The name of the option as defined in `man setsockopt`, for example, `SO_REUSEADDR`.
             public init(level: SocketOptionLevel, name: SocketOptionName) {
                 self.optionLevel = NIOBSDSocket.OptionLevel(rawValue: CInt(level))
                 self.optionName = NIOBSDSocket.Option(rawValue: CInt(name))
@@ -115,8 +115,8 @@ extension ChannelOptions {
             /// Create a new `SocketOption`.
             ///
             /// - Parameters:
-            ///   - level: The level for the option as defined in `man setsockopt`, e.g. SO_SOCKET.
-            ///   - name: The name of the option as defined in `man setsockopt`, e.g. `SO_REUSEADDR`.
+            ///   - level: The level for the option as defined in `man setsockopt`, for example, SO_SOCKET.
+            ///   - name: The name of the option as defined in `man setsockopt`, for example, `SO_REUSEADDR`.
             public init(level: NIOBSDSocket.OptionLevel, name: NIOBSDSocket.Option) {
                 self.optionLevel = level
                 self.optionName = name
@@ -173,7 +173,7 @@ extension ChannelOptions {
         /// datagram `Channel`.
         ///
         /// Some datagram `Channel`s have extremely high datagram throughput. This can occur when the single datagram socket is encapsulating
-        /// many logical "connections" (e.g. with QUIC) or when the datagram socket is simply serving an enormous number of consumers (e.g.
+        /// many logical "connections" (for example, with QUIC) or when the datagram socket is simply serving an enormous number of consumers (e.g.
         /// with a public-facing DNS server). In this case the overhead of one syscall per datagram is profoundly limiting. Using this
         /// `ChannelOption` allows the `Channel` to read multiple datagrams at once.
         ///

@@ -29,7 +29,7 @@ private let maxNIOFrameSize = Int(UInt32.max)
 ///
 /// This encoder has limited enforcement of compliance to RFC 6455. In particular, to guarantee
 /// that the encoder can handle arbitrary extensions, only normative MUST/MUST NOTs that do not
-/// relate to extensions (e.g. the requirement that control frames not have lengths larger than
+/// relate to extensions (for example, the requirement that control frames not have lengths larger than
 /// 125 bytes) are enforced by this encoder.
 ///
 /// This encoder does not have any support for encoder extensions. If you wish to support

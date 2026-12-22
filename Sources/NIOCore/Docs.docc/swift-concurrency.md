@@ -18,7 +18,7 @@ methods are ``EventLoopFuture/get()`` and
 > Warning: The future ``EventLoopFuture/get()`` method does not support task
 > cancellation. If you need to return on cancellation, use
 > ``EventLoopFuture/getAbandoningOnCancel()``: it throws `CancellationError`
-> when the `Task` is cancelled but it merely _abandons_ the future, i.e. the
+> when the `Task` is canceled; it merely _abandons_ the future --- that is, the
 > operation backing the future is likely still ongoing.
 
 Here is a small example of how these work:

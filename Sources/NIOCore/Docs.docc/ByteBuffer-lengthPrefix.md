@@ -28,7 +28,7 @@ Note that implementations of this protocol need to either:
 
 - Encode the length of the integer into the integer itself when writing, so it knows how many bytes to read when
   reading. This is what QUIC does.
-- Always use the same length, e.g. a simple strategy which always writes the integer as a `UInt64`.
+- Always use the same length --- for example, a simple strategy that always writes the integer as a `UInt64`.
 
 ## Extensions on ByteBuffer
 
@@ -101,7 +101,7 @@ The solution we landed on is the following:
     - If the length ends up needing more bytes than we had reserved, shuffle the data forward to make space
 
 This code will be most performant when the `requiredBytesHint` is exactly correct, because it will avoid needing to
-shuffle any bytes. With that in mind, we can actually make one more optimisation: when we call the `writeInteger` function
+shuffle any bytes. With that in mind, we can make one more optimization: when we call the `writeInteger` function
 on a strategy, we can tell the strategy that we have already reserved some number of bytes. Some encoding strategies
 will be able to adjust the way they encode such that they can use exactly that many bytes.
 

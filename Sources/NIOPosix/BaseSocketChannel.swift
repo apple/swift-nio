@@ -587,7 +587,7 @@ class BaseSocketChannel<SocketType: BaseSocketProtocol>: SelectableChannel, Chan
     /// Flush data to the underlying socket and return if this socket needs to be registered for write notifications.
     ///
     /// This method can be called re-entrantly but it will return immediately because the first call is responsible
-    /// for sending all flushed writes, even the ones that are accumulated whilst `flushNow()` is running.
+    /// for sending all flushed writes, even the ones that are accumulated while `flushNow()` is running.
     ///
     /// - Returns: If this socket should be registered for write notifications. Ie. `IONotificationState.register` if
     ///            _not_ all data could be written, so notifications are necessary; and `IONotificationState.unregister`
@@ -1267,7 +1267,7 @@ class BaseSocketChannel<SocketType: BaseSocketProtocol>: SelectableChannel, Chan
 
     /// Handles an error reported by the selector.
     ///
-    /// Default behaviour is to treat this as if it were a reset.
+    /// Default behavior is to treat this as if it were a reset.
     func error() -> ErrorResult {
         self.reset()
         return .fatal

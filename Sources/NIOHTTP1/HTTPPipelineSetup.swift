@@ -14,7 +14,7 @@
 
 import NIOCore
 
-/// Configuration required to configure a HTTP client pipeline for upgrade.
+/// Configuration required to configure an HTTP client pipeline for upgrade.
 ///
 /// See the documentation for `HTTPClientUpgradeHandler` for details on these
 /// properties.
@@ -26,7 +26,7 @@ public typealias NIOHTTPClientUpgradeSendableConfiguration = (
     upgraders: [NIOHTTPClientProtocolUpgrader & Sendable], completionHandler: @Sendable (ChannelHandlerContext) -> Void
 )
 
-/// Configuration required to configure a HTTP server pipeline for upgrade.
+/// Configuration required to configure an HTTP server pipeline for upgrade.
 ///
 /// See the documentation for `HTTPServerUpgradeHandler` for details on these
 /// properties.
@@ -42,7 +42,7 @@ public typealias NIOHTTPServerUpgradeSendableConfiguration = (
 )
 
 extension ChannelPipeline {
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - Parameters:
     ///   - position: The position in the `ChannelPipeline` where to add the HTTP client handlers. Defaults to `.last`.
@@ -60,7 +60,7 @@ extension ChannelPipeline {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client with a client upgrader configuration.
+    /// Configure a `ChannelPipeline` for use as an HTTP client with a client upgrader configuration.
     ///
     /// - Parameters:
     ///   - position: The position in the `ChannelPipeline` where to add the HTTP client handlers. Defaults to `.last`.
@@ -85,7 +85,7 @@ extension ChannelPipeline {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - Parameters:
     ///   - position: The position in the `ChannelPipeline` where to add the HTTP client handlers. Defaults to `.last`.
@@ -115,7 +115,7 @@ extension ChannelPipeline {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - Parameters:
     ///   - position: The position in the `ChannelPipeline` where to add the HTTP client handlers. Defaults to `.last`.
@@ -147,7 +147,7 @@ extension ChannelPipeline {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - Parameters:
     ///   - position: The position in the `ChannelPipeline` where to add the HTTP client handlers. Defaults to `.last`.
@@ -203,7 +203,7 @@ extension ChannelPipeline {
         return future
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -243,7 +243,7 @@ extension ChannelPipeline {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -289,7 +289,7 @@ extension ChannelPipeline {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -338,7 +338,7 @@ extension ChannelPipeline {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -435,7 +435,7 @@ extension ChannelPipeline {
 }
 
 extension ChannelPipeline.SynchronousOperations {
-    /// Configure a `ChannelPipeline` for use as a HTTP client with a client upgrader configuration.
+    /// Configure a `ChannelPipeline` for use as an HTTP client with a client upgrader configuration.
     ///
     /// - important: This **must** be called on the Channel's event loop.
     /// - Parameters:
@@ -459,7 +459,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client with a client upgrader configuration.
+    /// Configure a `ChannelPipeline` for use as an HTTP client with a client upgrader configuration.
     ///
     /// - important: This **must** be called on the Channel's event loop.
     /// - Parameters:
@@ -487,7 +487,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - important: This **must** be called on the Channel's event loop.
     /// - Parameters:
@@ -514,7 +514,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - important: This **must** be called on the Channel's event loop.
     /// - Parameters:
@@ -544,7 +544,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - important: This **must** be called on the Channel's event loop.
     /// - Parameters:
@@ -574,7 +574,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - important: This **must** be called on the Channel's event loop.
     /// - Parameters:
@@ -607,7 +607,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    /// Configure a `ChannelPipeline` for use as an HTTP client.
     ///
     /// - important: This **must** be called on the Channel's event loop.
     /// - Parameters:
@@ -684,7 +684,7 @@ extension ChannelPipeline.SynchronousOperations {
         }
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -724,7 +724,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -768,7 +768,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -814,7 +814,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -863,7 +863,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -912,7 +912,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:
@@ -964,7 +964,7 @@ extension ChannelPipeline.SynchronousOperations {
         )
     }
 
-    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    /// Configure a `ChannelPipeline` for use as an HTTP server.
     ///
     /// This function knows how to set up all first-party HTTP channel handlers appropriately
     /// for server use. It supports the following features:

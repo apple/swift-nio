@@ -125,7 +125,7 @@ public protocol Channel: AnyObject, ChannelOutboundInvoker, _NIOPreconcurrencySe
     ///
     /// If we end up accepting an already-closed connection, the kernel can end up in a place
     /// where it has no remote address to give us. In this situation, `remoteAddress` will be
-    /// `nil`. It can also be `nil` in cases where it isn't representable in SocketAddress, e.g. if
+    /// `nil`. It can also be `nil` in cases where it isn't representable in SocketAddress, for example, if
     /// we're talking over a vsock.
     var remoteAddress: SocketAddress? { get }
 
@@ -370,7 +370,7 @@ public enum ChannelError: Error {
     /// Unsupported operation triggered on a `Channel`. For example `connect` on a `ServerSocketChannel`.
     case operationUnsupported
 
-    /// An I/O operation (e.g. read/write/flush) called on a channel that is already closed.
+    /// An I/O operation (for example, read/write/flush) called on a channel that is already closed.
     case ioOnClosedChannel
 
     /// Close was called on a channel that is already closed.

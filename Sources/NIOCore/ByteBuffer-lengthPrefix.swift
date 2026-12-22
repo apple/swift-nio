@@ -35,7 +35,7 @@ extension ByteBuffer {
     ///   - endianness: The endianness of the length prefix `Integer` in this `ByteBuffer` (defaults to big endian).
     ///   - integer: the desired `Integer` type used to write the length prefix
     ///   - writeMessage: A closure that takes a buffer, writes a message to it and returns the number of bytes written
-    /// - Throws: If the number of bytes written during `writeMessage` can not be exactly represented as the given `Integer` i.e. if the number of bytes written is greater than `Integer.max`
+    /// - Throws: If the number of bytes written during `writeMessage` can not be exactly represented as the given `Integer`, that is, if the number of bytes written is greater than `Integer.max`
     /// - Returns: Number of total bytes written
     @discardableResult
     @inlinable

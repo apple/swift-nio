@@ -22,7 +22,7 @@ public struct NIOUpgradableHTTPServerPipelineConfiguration<UpgradeResult: Sendab
     /// their requests. Defaults to `true`. If `false`, users will need to handle clients that pipeline themselves.
     public var enablePipelining = true
 
-    /// Whether to provide assistance handling protocol errors (e.g. failure to parse the HTTP
+    /// Whether to provide assistance handling protocol errors (for example, failure to parse the HTTP
     /// request) by sending 400 errors. Defaults to `true`.
     public var enableErrorHandling = true
 

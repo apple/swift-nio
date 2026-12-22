@@ -19,8 +19,8 @@ import NIOCore
 /// `EventCounterHandler` is a `ChannelHandler` that counts and forwards all the events that it sees coming through
 /// the `ChannelPipeline`.
 ///
-/// Adding `EventCounterHandler` to any point of your `ChannelPipeline` should not change the program's behaviour.
-/// `EventCounterHandler` is mostly useful in unit tests to validate other `ChannelHandler`'s behaviour.
+/// Adding `EventCounterHandler` to any point of your `ChannelPipeline` should not change the program's behavior.
+/// `EventCounterHandler` is mostly useful in unit tests to validate other `ChannelHandler`'s behavior.
 ///
 /// - Note: Contrary to most `ChannelHandler`s, all of `EventCounterHandler`'s API is thread-safe meaning that you can
 ///         query the events received from any thread.
@@ -150,7 +150,7 @@ extension EventCounterHandler {
     /// appropriate explanation.
     ///
     /// - Note: This API is thread-safe, you may call it from any thread. The results of this API may vary though if you
-    ///         call it whilst the `Channel` this `ChannelHandler` is in is still in use.
+    ///         call it while the `Channel` this `ChannelHandler` is in is still in use.
     public func checkValidity() throws {
         guard self.channelRegisteredCalls <= 1 else {
             throw ValidityError("channelRegistered should be called no more than once")
@@ -180,7 +180,7 @@ extension EventCounterHandler {
     /// This is most useful in unit tests where you want to make sure only certain events have been triggered.
     ///
     /// - Note: This API is thread-safe, you may call it from any thread. The results of this API may vary though if you
-    ///         call it whilst the `Channel` this `ChannelHandler` is in is still in use.
+    ///         call it while the `Channel` this `ChannelHandler` is in is still in use.
     public func allTriggeredEvents() -> Set<String> {
         var allEvents: Set<String> = []
 

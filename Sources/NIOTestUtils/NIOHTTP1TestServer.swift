@@ -161,7 +161,7 @@ private final class AggregateBodyHandler: ChannelInboundHandler {
 /// write tests and assertions the same way we would if we were testing a
 /// `ChannelHandler` in isolation.
 /// `NIOHTTP1TestServer` enables writing test cases for HTTP1 clients that have
-/// complex behaviours like client implementing a protocol where an high level
+/// complex behaviors like client implementing a protocol where a high-level
 /// operation translates into several, possibly parallel, HTTP requests.
 ///
 /// With `NIOHTTP1TestServer` we have:

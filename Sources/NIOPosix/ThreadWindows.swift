@@ -32,7 +32,7 @@ enum ThreadOpsWindows: ThreadOps {
     ///   `GetCurrentThread`.
     /// * The stored `handle` is `let`, so the wrapper itself has no mutable state for races
     ///   to observe. Each handle is also owned by exactly one `NIOThread`; we hand the wrapper
-    ///   between threads (e.g. spawn → join, current-thread queries) but never share the same
+    ///   between threads (for example, spawn → join, current-thread queries) but never share the same
     ///   raw HANDLE between multiple owners.
     struct ThreadHandle: @unchecked Sendable {
         let handle: HANDLE

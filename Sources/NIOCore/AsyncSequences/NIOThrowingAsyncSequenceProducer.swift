@@ -18,7 +18,7 @@ import NIOConcurrencyHelpers
 /// This is an `AsyncSequence` that supports a unicast `AsyncIterator`.
 ///
 /// The goal of this sequence is to produce a stream of elements from the _synchronous_ world
-/// (e.g. elements from a ``Channel`` pipeline) and vend it to the _asynchronous_ world for consumption.
+/// (for example, elements from a ``Channel`` pipeline) and vend it to the _asynchronous_ world for consumption.
 /// Furthermore, it provides facilities to implement a back-pressure strategy which
 /// observes the number of elements that are yielded and consumed. This allows to signal the source to request more data.
 ///
