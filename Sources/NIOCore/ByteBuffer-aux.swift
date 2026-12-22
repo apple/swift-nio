@@ -58,7 +58,6 @@ extension ByteBuffer {
         return result
     }
 
-    #if compiler(>=6.2)
     @inlinable
     @available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *)
     public mutating func readInlineArray<
@@ -96,7 +95,6 @@ extension ByteBuffer {
         self._moveReaderIndex(forwardBy: bytesRequired)
         return inlineArray
     }
-    #endif
 
     /// Returns the Bytes at the current reader index without advancing it.
     ///
@@ -563,7 +561,6 @@ extension ByteBuffer {
         return written
     }
 
-    #if compiler(>=6.2)
     /// Write `bytes` into this `ByteBuffer`. Moves the writer index forward by the number of bytes written.
     ///
     /// - Parameters:
@@ -577,7 +574,6 @@ extension ByteBuffer {
         self._moveWriterIndex(forwardBy: written)
         return written
     }
-    #endif
 
     /// Writes `byte` `count` times. Moves the writer index forward by the number of bytes written.
     ///
@@ -836,7 +832,6 @@ extension ByteBuffer {
     }
     #endif
 
-    #if compiler(>=6.2)
     /// Create a fresh ``ByteBuffer`` with a minimum size, and initializing it safely via an `OutputSpan`.
     ///
     /// This will allocate a new ``ByteBuffer`` with at least `capacity` bytes of storage, and then calls
@@ -864,7 +859,6 @@ extension ByteBuffer {
     ) throws(ErrorType) {
         self = try ByteBufferAllocator().buffer(capacity: capacity, initializingWith: initializer)
     }
-    #endif
 }
 
 extension ByteBuffer: Codable {
@@ -1005,7 +999,6 @@ extension ByteBufferAllocator {
     }
     #endif
 
-    #if compiler(>=6.2)
     /// Create a fresh ``ByteBuffer`` with a minimum size, and initializing it safely via an `OutputSpan`.
     ///
     /// This will allocate a new ``ByteBuffer`` with at least `capacity` bytes of storage, and then calls
@@ -1029,7 +1022,6 @@ extension ByteBufferAllocator {
         try buffer.writeWithOutputRawSpan(minimumWritableBytes: capacity, initializingWith: initializer)
         return buffer
     }
-    #endif
 }
 
 extension Optional where Wrapped == ByteBuffer {

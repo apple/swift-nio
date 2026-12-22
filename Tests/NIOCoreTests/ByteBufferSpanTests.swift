@@ -15,7 +15,6 @@
 import NIOCore
 import Testing
 
-#if compiler(>=6.2)
 @Suite
 struct ByteBufferSpanTests {
     @Test
@@ -345,4 +344,3 @@ extension OutputRawSpan {
         }
     }
 }
-#endif
