@@ -4604,7 +4604,6 @@ extension ByteBufferTest {
     }
 }
 
-#if compiler(>=6.2)
 extension ByteBufferTest {
     func testWriteBytesRawSpan() throws {
         guard #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
@@ -4742,4 +4741,3 @@ extension ByteBufferTest {
         XCTAssertEqual(prefix.count + payload.count, self.buf.readerIndex)
     }
 }
-#endif
