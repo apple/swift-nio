@@ -22,7 +22,6 @@
 @usableFromInline
 typealias NIOUnsafeContinuation<Success, Failure: Error> = CheckedContinuation<Success, Failure>
 
-#if compiler(>=6.2)
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 @inlinable
 nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
@@ -30,12 +29,9 @@ nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
 ) async throws -> sending T {
     try await withCheckedThrowingContinuation(fn)
 }
-#endif  // compiler 6.2
 
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-#if compiler(>=6.2)
 @available(*, deprecated, message: "Use the 'nonisolated(nonsending)' overload without an 'isolation' parameter.")
-#endif
 @inlinable
 func withNIOUnsafeThrowingContinuation<T>(
     isolation: isolated (any Actor)? = #isolation,
@@ -53,7 +49,6 @@ func withNIOUnsafeThrowingContinuation<T>(
 @usableFromInline
 typealias NIOUnsafeContinuation<Success, Failure: Error> = UnsafeContinuation<Success, Failure>
 
-#if compiler(>=6.2)
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 @inlinable
 nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
@@ -61,12 +56,9 @@ nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
 ) async throws -> sending T {
     try await withUnsafeThrowingContinuation(fn)
 }
-#endif  // compiler 6.2
 
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-#if compiler(>=6.2)
 @available(*, deprecated, message: "Use the 'nonisolated(nonsending)' overload without an 'isolation' parameter.")
-#endif
 @inlinable
 func withNIOUnsafeThrowingContinuation<T>(
     isolation: isolated (any Actor)? = #isolation,
@@ -327,8 +319,62 @@ extension ChannelOutboundInvoker {
 extension ChannelPipeline {
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     @preconcurrency
+    // Otherwise it's preferred over the generic overloads below, even for concrete types.
+    @_disfavoredOverload
     public func addHandler(
         _ handler: ChannelHandler & Sendable,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) async throws {
+        try await self.addHandler(handler, name: name, position: position).get()
+    }
+
+    /// Add a ``ChannelHandler`` that is both a ``ChannelInboundHandler`` and a ``ChannelOutboundHandler`` to the
+    /// ``ChannelPipeline``.
+    ///
+    /// - Parameters:
+    ///   - handler: the ``ChannelHandler`` to add
+    ///   - name: the name to use for the ``ChannelHandler`` when it's added. If none is specified it will generate a name.
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelInboundHandler & ChannelOutboundHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) async throws {
+        try await self.addHandler(handler, name: name, position: position).get()
+    }
+
+    /// Add a ``ChannelInboundHandler`` to the ``ChannelPipeline``.
+    ///
+    /// - Parameters:
+    ///   - handler: the ``ChannelInboundHandler`` to add
+    ///   - name: the name to use for the ``ChannelHandler`` when it's added. If none is specified it will generate a name.
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelInboundHandler & Sendable>(
+        _ handler: Handler,
+        name: String? = nil,
+        position: ChannelPipeline.Position = .last
+    ) async throws {
+        try await self.addHandler(handler, name: name, position: position).get()
+    }
+
+    /// Add a ``ChannelOutboundHandler`` to the ``ChannelPipeline``.
+    ///
+    /// - Parameters:
+    ///   - handler: the ``ChannelOutboundHandler`` to add
+    ///   - name: the name to use for the ``ChannelHandler`` when it's added. If none is specified it will generate a name.
+    ///   - position: The position in the ``ChannelPipeline`` to add `handler`. Defaults to `.last`.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @inlinable
+    @preconcurrency
+    public func addHandler<Handler: ChannelOutboundHandler & Sendable>(
+        _ handler: Handler,
         name: String? = nil,
         position: ChannelPipeline.Position = .last
     ) async throws {
