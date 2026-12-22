@@ -544,8 +544,21 @@ class ChannelNotificationTest: XCTestCase {
         class OrderVerificationHandler: ChannelInboundHandler {
             typealias InboundIn = ByteBuffer
 
+            private(set) var registeredCount = 0
+            private(set) var unregisteredCount = 0
+
             init() {
                 // nop
+            }
+
+            public func channelRegistered(context: ChannelHandlerContext) {
+                self.registeredCount += 1
+                context.fireChannelRegistered()
+            }
+
+            public func channelUnregistered(context: ChannelHandlerContext) {
+                self.unregisteredCount += 1
+                context.fireChannelUnregistered()
             }
 
             public func channelActive(context: ChannelHandlerContext) {
@@ -567,21 +580,31 @@ class ChannelNotificationTest: XCTestCase {
         // and fire channelActive before this thread adds the callback, which fails the test.
         let eventLoop = group.next()
         let serverAddress = serverChannel.localAddress!
-        let closeFuture = eventLoop.flatSubmit {
-            ClientBootstrap(group: eventLoop)
-                .channelInitializer { channel in
-                    channel.eventLoop.makeCompletedFuture {
-                        try channel.pipeline.syncOperations.addHandler(OrderVerificationHandler())
+        let handler = OrderVerificationHandler()
+        let channel = try assertNoThrowWithValue(
+            eventLoop.flatSubmit {
+                ClientBootstrap(group: eventLoop)
+                    .channelInitializer { channel in
+                        channel.eventLoop.makeCompletedFuture {
+                            try channel.pipeline.syncOperations.addHandler(handler)
+                        }
                     }
-                }
-                .connect(to: serverAddress)
-                .flatMap { channel in
-                    // Close immediately in the promise callback.
-                    channel.close()
-                }
-        }
+                    .connect(to: serverAddress)
+                    .flatMap { channel in
+                        // Close immediately in the promise callback.
+                        channel.close().map { channel }
+                    }
+            }.wait()
+        )
 
-        XCTAssertNoThrow(try closeFuture.wait())
+        XCTAssertNoThrow(try channel.closeFuture.wait())
+        XCTAssertFalse(channel.isActive)
+        XCTAssertNoThrow(
+            try eventLoop.submit {
+                XCTAssertEqual(handler.registeredCount, 1)
+                XCTAssertEqual(handler.unregisteredCount, 1)
+            }.wait()
+        )
 
         XCTAssertNoThrow(try serverChannel.close().wait())
     }
