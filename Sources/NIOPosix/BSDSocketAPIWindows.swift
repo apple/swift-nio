@@ -221,14 +221,12 @@ extension NIOBSDSocket {
         _ body: (_ transferred: inout DWORD) -> CInt
     ) throws -> IOResult<Int> {
         var transferred: DWORD = 0
-        if body(&transferred) == SOCKET_ERROR {
-            let error = WSAGetLastError()
-            if error == WSAEWOULDBLOCK {
-                return .wouldBlock(0)
-            }
-            throw IOError(winsock: error, reason: function)
+        switch try Self.winsockSyscall(where: function, { body(&transferred) }) {
+        case .wouldBlock:
+            return .wouldBlock(0)
+        case .processed:
+            return .processed(Int(transferred))
         }
-        return .processed(Int(transferred))
     }
 
     @inline(never)

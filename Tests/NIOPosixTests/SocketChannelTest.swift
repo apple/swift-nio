@@ -114,9 +114,9 @@ final class SocketChannelTest: XCTestCase {
             }
         }
 
-        func runTest(receiver: Channel, sender: Channel) throws {
-            let totalByteCount = 4 * 1024 * 1024
-            let chunkSize = 4 * 1024
+        let totalByteCount = 4 * 1024 * 1024
+
+        func runTest(receiver: Channel, sender: Channel, chunkSize: Int, flushEachChunk: Bool) throws {
             let receivedPromise = receiver.eventLoop.makePromise(of: ByteBuffer.self)
 
             try receiver.setOption(.autoRead, value: false).wait()
@@ -141,15 +141,15 @@ final class SocketChannelTest: XCTestCase {
             // Keeping reads disabled while several megabytes are flushed forces the sender through
             // kernel backpressure before the peer can drain the socket.
             let writeFuture = sender.eventLoop.flatSubmit {
-                for offset in stride(from: 0, to: totalByteCount - chunkSize, by: chunkSize) {
-                    sender.write(
-                        expected.getSlice(at: offset, length: chunkSize)!,
-                        promise: nil
-                    )
+                var lastWrite = sender.eventLoop.makeSucceededVoidFuture()
+                for offset in stride(from: 0, to: totalByteCount, by: chunkSize) {
+                    lastWrite = sender.write(expected.getSlice(at: offset, length: chunkSize)!)
+                    if flushEachChunk {
+                        sender.flush()
+                    }
                 }
-                return sender.writeAndFlush(
-                    expected.getSlice(at: totalByteCount - chunkSize, length: chunkSize)!
-                )
+                sender.flush()
+                return lastWrite
             }
             let writeRemainedPending = try sender.eventLoop.submit {
                 !writeFuture.isFulfilled
@@ -161,7 +161,16 @@ final class SocketChannelTest: XCTestCase {
             XCTAssertEqual(expected, try receivedPromise.futureResult.wait())
         }
 
-        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true, runTest)
+        // Many small buffers in one flush go out through `writev`.
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            try runTest(receiver: receiver, sender: sender, chunkSize: 4 * 1024, flushEachChunk: false)
+        }
+
+        // A single flushed buffer goes out through `send`. Winsock accepts a buffer of any size while
+        // the send buffer has space left, so on Windows only the second flush can hit would-block.
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            try runTest(receiver: receiver, sender: sender, chunkSize: 1024 * 1024, flushEachChunk: true)
+        }
     }
 
     func testReadThatExactlyFillsTheBufferSurvivesReadBackpressure() throws {
