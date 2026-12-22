@@ -106,6 +106,15 @@ class HTTPResponseEncoderTests: XCTestCase {
         }
     }
 
+    func testResponseNonStandardVersionEncoding() throws {
+        let written = self.sendResponse(
+            withStatus: .ok,
+            andHeaders: HTTPHeaders(),
+            version: HTTPVersion(major: 0, minor: 1)
+        )
+        written.assertContainsOnly("HTTP/0.1 200 OK\r\n\r\n")
+    }
+
     func testNoAutoHeadersFor101() throws {
         let writtenData = sendResponse(withStatus: .switchingProtocols, andHeaders: HTTPHeaders())
         writtenData.assertContainsOnly("HTTP/1.1 101 Switching Protocols\r\n\r\n")
