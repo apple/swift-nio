@@ -22,7 +22,6 @@
 @usableFromInline
 typealias NIOUnsafeContinuation<Success, Failure: Error> = CheckedContinuation<Success, Failure>
 
-#if compiler(>=6.2)
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 @inlinable
 nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
@@ -30,12 +29,9 @@ nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
 ) async throws -> sending T {
     try await withCheckedThrowingContinuation(fn)
 }
-#endif  // compiler 6.2
 
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-#if compiler(>=6.2)
 @available(*, deprecated, message: "Use the 'nonisolated(nonsending)' overload without an 'isolation' parameter.")
-#endif
 @inlinable
 func withNIOUnsafeThrowingContinuation<T>(
     isolation: isolated (any Actor)? = #isolation,
@@ -53,7 +49,6 @@ func withNIOUnsafeThrowingContinuation<T>(
 @usableFromInline
 typealias NIOUnsafeContinuation<Success, Failure: Error> = UnsafeContinuation<Success, Failure>
 
-#if compiler(>=6.2)
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 @inlinable
 nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
@@ -61,12 +56,9 @@ nonisolated(nonsending) func withNIOUnsafeThrowingContinuation<T>(
 ) async throws -> sending T {
     try await withUnsafeThrowingContinuation(fn)
 }
-#endif  // compiler 6.2
 
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-#if compiler(>=6.2)
 @available(*, deprecated, message: "Use the 'nonisolated(nonsending)' overload without an 'isolation' parameter.")
-#endif
 @inlinable
 func withNIOUnsafeThrowingContinuation<T>(
     isolation: isolated (any Actor)? = #isolation,
