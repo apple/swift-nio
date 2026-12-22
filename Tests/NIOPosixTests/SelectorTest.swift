@@ -514,4 +514,102 @@ class SelectorTest: XCTestCase {
         XCTAssertNoThrow(try channelHasBeenClosedPromise.futureResult.wait())
         #endif
     }
+
+    func testReplacementChannelReadsAfterCloseAndConnectOnSameTick() throws {
+        // On Windows, closing a channel and connecting a replacement in the same
+        // event loop tick can reuse the SOCKET handle. The replacement must still
+        // connect and read its echo: a deferred WSAPoll cleanup must not drop it.
+        final class EchoHandler: ChannelInboundHandler {
+            typealias InboundIn = ByteBuffer
+            typealias OutboundOut = ByteBuffer
+
+            func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+                context.writeAndFlush(data, promise: nil)
+            }
+        }
+
+        final class FirstReplyHandler: ChannelInboundHandler {
+            typealias InboundIn = ByteBuffer
+            let reply: EventLoopPromise<Void>
+
+            init(reply: EventLoopPromise<Void>) {
+                self.reply = reply
+            }
+
+            func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+                self.reply.succeed()
+            }
+
+            func channelInactive(context: ChannelHandlerContext) {
+                self.reply.fail(ChannelError.inputClosed)
+                context.fireChannelInactive()
+            }
+        }
+
+        struct Stalled: Error {
+            let reason: String
+        }
+
+        func waitWithTimeout<T: Sendable>(
+            _ future: EventLoopFuture<T>,
+            on loop: EventLoop,
+            reason: String
+        ) throws -> T {
+            let bounded = loop.makePromise(of: T.self)
+            let timer = loop.scheduleTask(in: .seconds(10)) {
+                bounded.fail(Stalled(reason: reason))
+            }
+            future.cascade(to: bounded)
+            bounded.futureResult.whenComplete { _ in timer.cancel() }
+            return try bounded.futureResult.wait()
+        }
+
+        let serverGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        let clientGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer {
+            XCTAssertNoThrow(try clientGroup.syncShutdownGracefully())
+            XCTAssertNoThrow(try serverGroup.syncShutdownGracefully())
+        }
+
+        let server = try assertNoThrowWithValue(
+            ServerBootstrap(group: serverGroup)
+                .childChannelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandler(EchoHandler())
+                    }
+                }
+                .bind(host: "127.0.0.1", port: 0)
+                .wait()
+        )
+        defer {
+            XCTAssertNoThrow(try server.close().wait())
+        }
+
+        let address = server.localAddress!
+        let loop = clientGroup.next()
+        var previous: (any Channel)?
+
+        for iteration in 0..<50 {
+            let next = loop.flatSubmit { [previous] () -> EventLoopFuture<any Channel> in
+                previous?.close(promise: nil)
+                let reply = loop.makePromise(of: Void.self)
+                let connected = ClientBootstrap(group: loop)
+                    .channelInitializer { channel in
+                        channel.eventLoop.makeCompletedFuture {
+                            try channel.pipeline.syncOperations.addHandler(FirstReplyHandler(reply: reply))
+                        }
+                    }
+                    .connect(to: address)
+                connected.whenFailure { reply.fail($0) }
+                return connected.flatMap { channel in
+                    channel.writeAndFlush(channel.allocator.buffer(integer: UInt8(truncatingIfNeeded: iteration)))
+                        .flatMap { reply.futureResult }
+                        .map { channel }
+                }
+            }
+            previous = try waitWithTimeout(next, on: loop, reason: "iteration \(iteration) stalled")
+        }
+
+        XCTAssertNoThrow(try previous?.close().wait())
+    }
 }

@@ -316,6 +316,12 @@ extension Selector: _SelectorBackendProtocol {
                 self.pollFDs[i].revents = 0
                 let fd = pollFD.fd
 
+                // A socket deregistered earlier in this loop has its pollfd neutralized
+                // so a later socket cannot inherit events from a reused handle.
+                if fd == UInt64(INVALID_SOCKET) {
+                    continue
+                }
+
                 // Check if this is the wakeup socket
                 if NIOBSDSocket.Handle(fd) == self.wakeupReadSocket {
                     // Drain the wakeup socket by reading the data that was sent
@@ -355,8 +361,9 @@ extension Selector: _SelectorBackendProtocol {
                 var write = 0
                 for read in 0..<self.pollFDs.count {
                     if self.deregisteredFDs.contains(read) {
-                        let fd = self.pollFDs[read].fd
-                        self.registrations.removeValue(forKey: Int(fd))
+                        // `Selector.deregister` already removed this socket from
+                        // `registrations`. Removing by handle here would drop a
+                        // replacement socket that reused the same handle value.
                         continue
                     }
                     if write != read {
@@ -407,6 +414,12 @@ extension Selector: _SelectorBackendProtocol {
         registrationID: SelectorRegistrationID
     ) throws {
         if let index = self.pollFDIndexes.removeValue(forKey: fileDescriptor) {
+            // WSAPoll ignores an entry whose fd is INVALID_SOCKET. Neutralize the
+            // stale slot now: Windows may hand this handle to a new socket before
+            // the deferred compaction pass runs.
+            self.pollFDs[index].fd = UInt64(INVALID_SOCKET)
+            self.pollFDs[index].events = 0
+            self.pollFDs[index].revents = 0
             self.deregisteredFDs.insert(index)
         }
     }
