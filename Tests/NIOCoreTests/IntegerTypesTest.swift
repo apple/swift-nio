@@ -12,6 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+import Testing
 import XCTest
 
 @testable import NIOCore
@@ -83,6 +84,29 @@ public final class IntegerTypesTest: XCTestCase {
         XCTAssertEqual(8, (5 as Int64).nextPowerOf2())
     }
 
+    func testNextPowerOf2ClampedToMax() {
+        XCTAssertEqual(1, (0 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(1, (1 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(2, (2 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(16, (15 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(16, (16 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(32, (17 as UInt32)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(1 << 31, ((1 as UInt32) << 31)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(.max, (((1 as UInt32) << 31) + 1)._nextPowerOf2Clamped(to: .max))
+        XCTAssertEqual(.max, UInt32.max._nextPowerOf2Clamped(to: .max))
+
+        let max32 = UInt32(Int32.max)
+        XCTAssertEqual(1 << 30, ((1 as UInt32) << 30)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(max32, (((1 as UInt32) << 30) + 1)._nextPowerOf2Clamped(to: max32))
+        XCTAssertEqual(max32, max32._nextPowerOf2Clamped(to: max32))
+
+        XCTAssertEqual(1, (0 as UInt32).nextPowerOf2ClampedToMax())
+        XCTAssertEqual(16, (15 as UInt32).nextPowerOf2ClampedToMax())
+        XCTAssertEqual(16, (16 as UInt32).nextPowerOf2ClampedToMax())
+        let platformMax = UInt32(clamping: Int.max)
+        XCTAssertEqual(platformMax, platformMax.nextPowerOf2ClampedToMax())
+    }
+
     func testDescriptionUInt24() {
         XCTAssertEqual("0", _UInt24.min.description)
         XCTAssertEqual("16777215", _UInt24.max.description)
@@ -101,3 +125,16 @@ public final class IntegerTypesTest: XCTestCase {
         XCTAssertEqual("36028797018963968", _UInt56(UInt64(1) << 55).description)
     }
 }
+
+// Exit tests are available on macOS, Linux, FreeBSD, OpenBSD, and Windows; see
+// https://github.com/swiftlang/swift-testing/blob/main/Sources/Testing/Testing.docc/exit-testing.md
+#if compiler(>=6.2) && (os(macOS) || os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Windows))
+@Suite struct IntegerTypesCrashTests {
+    @Test func nextPowerOf2ClampedExceedingMaxTraps() async {
+        await #expect(processExitsWith: .failure) {
+            let max32 = UInt32(Int32.max)
+            _ = (max32 + 1)._nextPowerOf2Clamped(to: max32)
+        }
+    }
+}
+#endif
