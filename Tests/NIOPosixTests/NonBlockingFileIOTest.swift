@@ -14,6 +14,7 @@
 
 import Atomics
 import CNIOLinux
+import NIOConcurrencyHelpers
 import NIOCore
 import XCTest
 
@@ -45,6 +46,27 @@ class NonBlockingFileIOTest: XCTestCase {
         self.threadPool = nil
         self.fileIO = nil
         super.tearDown()
+    }
+
+    struct Counter: Sendable {
+        private let _value: NIOLockedValueBox<Int>
+
+        init(_ initialValue: Int) {
+            self._value = NIOLockedValueBox(initialValue)
+        }
+
+        var value: Int {
+            get {
+                self._value.withLockedValue { $0 }
+            }
+            nonmutating set {
+                self._value.withLockedValue { $0 = newValue }
+            }
+        }
+
+        func increment(by delta: Int = 1) {
+            self._value.withLockedValue { $0 += delta }
+        }
     }
 
     func testBasicFileIOWorks() throws {
@@ -166,7 +188,7 @@ class NonBlockingFileIOTest: XCTestCase {
     func testChunkReadingWorks() throws {
         let content = "hello"
         let contentBytes = Array(content.utf8)
-        var numCalls = 0
+        let numCalls = Counter(0)
         try withTemporaryFile(content: content) { (fileHandle, path) -> Void in
             let fr = FileRegion(fileHandle: fileHandle, readerIndex: 0, endIndex: 5)
             try self.fileIO.readChunked(
@@ -174,23 +196,23 @@ class NonBlockingFileIOTest: XCTestCase {
                 chunkSize: 1,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
+            ) { [eventLoop = self.eventLoop] buf in
                 var buf = buf
-                XCTAssertTrue(self.eventLoop.inEventLoop)
+                XCTAssertTrue(eventLoop!.inEventLoop)
                 XCTAssertEqual(1, buf.readableBytes)
-                XCTAssertEqual(contentBytes[numCalls], buf.readBytes(length: 1)?.first!)
-                numCalls += 1
-                return self.eventLoop.makeSucceededFuture(())
+                XCTAssertEqual(contentBytes[numCalls.value], buf.readBytes(length: 1)?.first!)
+                numCalls.increment()
+                return eventLoop!.makeSucceededFuture(())
             }.wait()
         }
-        XCTAssertEqual(content.utf8.count, numCalls)
+        XCTAssertEqual(content.utf8.count, numCalls.value)
     }
 
     func testChunkReadingCanBeAborted() throws {
         enum DummyError: Error { case dummy }
         let content = "hello"
         let contentBytes = Array(content.utf8)
-        var numCalls = 0
+        let numCalls = Counter(0)
         try withTemporaryFile(content: content) { (fileHandle, path) -> Void in
             let fr = FileRegion(fileHandle: fileHandle, readerIndex: 0, endIndex: 5)
             XCTAssertThrowsError(
@@ -199,24 +221,24 @@ class NonBlockingFileIOTest: XCTestCase {
                     chunkSize: 1,
                     allocator: self.allocator,
                     eventLoop: self.eventLoop
-                ) { buf in
+                ) { [eventLoop = self.eventLoop] buf in
                     var buf = buf
-                    XCTAssertTrue(self.eventLoop.inEventLoop)
+                    XCTAssertTrue(eventLoop!.inEventLoop)
                     XCTAssertEqual(1, buf.readableBytes)
-                    XCTAssertEqual(contentBytes[numCalls], buf.readBytes(length: 1)?.first!)
-                    numCalls += 1
-                    return self.eventLoop.makeFailedFuture(DummyError.dummy)
+                    XCTAssertEqual(contentBytes[numCalls.value], buf.readBytes(length: 1)?.first!)
+                    numCalls.increment()
+                    return eventLoop!.makeFailedFuture(DummyError.dummy)
                 }.wait()
             ) { error in
                 XCTAssertEqual(.dummy, error as? DummyError)
             }
         }
-        XCTAssertEqual(1, numCalls)
+        XCTAssertEqual(1, numCalls.value)
     }
 
     func testChunkReadingWorksForIncrediblyLongChain() throws {
         let content = String(repeating: "X", count: 20 * 1024)
-        var numCalls = 0
+        let numCalls = Counter(0)
         let expectedByte = content.utf8.first!
         try withTemporaryFile(content: content) { (fileHandle, path) -> Void in
             try self.fileIO.readChunked(
@@ -226,20 +248,20 @@ class NonBlockingFileIOTest: XCTestCase {
                 chunkSize: 1,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
-                XCTAssertTrue(self.eventLoop.inEventLoop)
+            ) { [eventLoop = self.eventLoop] buf in
+                XCTAssertTrue(eventLoop!.inEventLoop)
                 XCTAssertEqual(1, buf.readableBytes)
                 XCTAssertEqual(expectedByte, buf.readableBytesView.first)
-                numCalls += 1
-                return self.eventLoop.makeSucceededFuture(())
+                numCalls.increment()
+                return eventLoop!.makeSucceededFuture(())
             }.wait()
         }
-        XCTAssertEqual(content.utf8.count, numCalls)
+        XCTAssertEqual(content.utf8.count, numCalls.value)
     }
 
     func testReadingDifferentChunkSize() throws {
         let content = "0123456789"
-        var numCalls = 0
+        let numCalls = Counter(0)
         try withTemporaryFile(content: content) { (fileHandle, path) -> Void in
             let fr = FileRegion(fileHandle: fileHandle, readerIndex: 0, endIndex: content.utf8.count)
             try self.fileIO.readChunked(
@@ -247,16 +269,17 @@ class NonBlockingFileIOTest: XCTestCase {
                 chunkSize: 2,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
+            ) { [eventLoop = self.eventLoop] buf in
                 var buf = buf
-                XCTAssertTrue(self.eventLoop.inEventLoop)
+                XCTAssertTrue(eventLoop!.inEventLoop)
                 XCTAssertEqual(2, buf.readableBytes)
-                XCTAssertEqual(Array("\(numCalls*2)\(numCalls*2 + 1)".utf8), buf.readBytes(length: 2)!)
-                numCalls += 1
-                return self.eventLoop.makeSucceededFuture(())
+                let calls = numCalls.value
+                XCTAssertEqual(Array("\(calls*2)\(calls*2 + 1)".utf8), buf.readBytes(length: 2)!)
+                numCalls.increment()
+                return eventLoop!.makeSucceededFuture(())
             }.wait()
         }
-        XCTAssertEqual(content.utf8.count / 2, numCalls)
+        XCTAssertEqual(content.utf8.count / 2, numCalls.value)
     }
 
     func testReadDoesNotReadShort() throws {
@@ -292,9 +315,9 @@ class NonBlockingFileIOTest: XCTestCase {
 
     func testChunkReadingWhereByteCountIsNotAChunkSizeMultiplier() throws {
         let content = "prefix-12345-suffix"
-        var allBytesActual = ""
+        let allBytesActual = NIOLockedValueBox("")
         let allBytesExpected = String(content.dropFirst(7).dropLast(7))
-        var numCalls = 0
+        let numCalls = Counter(0)
         try withTemporaryFile(content: content) { (fileHandle, path) -> Void in
             let fr = FileRegion(fileHandle: fileHandle, readerIndex: 7, endIndex: 12)
             try self.fileIO.readChunked(
@@ -302,16 +325,18 @@ class NonBlockingFileIOTest: XCTestCase {
                 chunkSize: 3,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
+            ) { [eventLoop = self.eventLoop] buf in
                 var buf = buf
-                XCTAssertTrue(self.eventLoop.inEventLoop)
-                allBytesActual += buf.readString(length: buf.readableBytes) ?? "WRONG"
-                numCalls += 1
-                return self.eventLoop.makeSucceededFuture(())
+                XCTAssertTrue(eventLoop!.inEventLoop)
+                allBytesActual.withLockedValue {
+                    $0 += buf.readString(length: buf.readableBytes) ?? "WRONG"
+                }
+                numCalls.increment()
+                return eventLoop!.makeSucceededFuture(())
             }.wait()
         }
-        XCTAssertEqual(allBytesExpected, allBytesActual)
-        XCTAssertEqual(2, numCalls)
+        XCTAssertEqual(allBytesExpected, allBytesActual.withLockedValue { $0 })
+        XCTAssertEqual(2, numCalls.value)
     }
 
     func testReadMoreThanIntMaxBytesDoesntThrow() throws {
@@ -323,7 +348,9 @@ class NonBlockingFileIOTest: XCTestCase {
             { (filehandle, path) -> Void in
                 let content = try self.fileIO.read(
                     fileHandle: filehandle,
-                    byteCount: Int(Int32.max) + 10,
+                    // There's a runtime check above, use overflow addition to stop the compilation
+                    // from failing on 32-bit platforms.
+                    byteCount: Int(Int32.max) &+ 10,
                     allocator: .init(),
                     eventLoop: self.eventLoop
                 ).wait()
@@ -332,25 +359,73 @@ class NonBlockingFileIOTest: XCTestCase {
         )
     }
 
+    func testReadMoreBytesThanAByteBufferCanHoldThrows() throws {
+        // A `ByteBuffer` can hold at most `UInt32.max` bytes. On 32-bit platforms `Int.max` is smaller than that so
+        // the request can never be expressed and there is nothing to test.
+        try XCTSkipIf(MemoryLayout<size_t>.size == MemoryLayout<UInt32>.size)
+        // The byte count is larger than a `ByteBuffer` can ever hold so the read must fail rather than silently
+        // returning fewer bytes than requested. The guard fires before any allocation, so this is cheap regardless of
+        // the requested size.
+        try withTemporaryFile(
+            content: "some-dummy-content",
+            { (filehandle, path) -> Void in
+                XCTAssertThrowsError(
+                    try self.fileIO.read(
+                        fileHandle: filehandle,
+                        // Use overflow addition so this compiles on 32-bit platforms where the test is skipped anyway.
+                        byteCount: Int(UInt32.max) &+ 1,
+                        allocator: .init(),
+                        eventLoop: self.eventLoop
+                    ).wait()
+                ) { error in
+                    guard let error = error as? IOError, error.errnoCode == EINVAL else {
+                        XCTFail("unexpected error: \(error)")
+                        return
+                    }
+                }
+            }
+        )
+    }
+
+    func testReadMoreBytesThanAByteBufferCanHoldThrowsAsync() async throws {
+        try XCTSkipIf(MemoryLayout<size_t>.size == MemoryLayout<UInt32>.size)
+        let fileIO = self.fileIO!
+        try await withTemporaryFile(content: "some-dummy-content") { filehandle, _ in
+            do {
+                _ = try await fileIO.read(
+                    fileHandle: filehandle,
+                    byteCount: Int(UInt32.max) &+ 1,
+                    allocator: .init()
+                )
+                XCTFail("expected read to throw")
+            } catch let error as IOError {
+                XCTAssertEqual(error.errnoCode, EINVAL)
+            }
+        }
+    }
+
     func testChunkedReadDoesNotReadShort() throws {
         var innerError: Error? = nil
         try withPipe { readFH, writeFH in
-            var allBytes = ""
+            let allBytes = NIOLockedValueBox("")
             let f = self.fileIO.readChunked(
                 fileHandle: readFH,
                 byteCount: 10,
                 chunkSize: 3,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
+            ) { [eventLoop = self.eventLoop] buf in
                 var buf = buf
-                if allBytes.utf8.count == 9 {
+                let byteCount = allBytes.withLockedValue { $0.utf8.count }
+                if byteCount == 9 {
                     XCTAssertEqual(1, buf.readableBytes)
                 } else {
                     XCTAssertEqual(3, buf.readableBytes)
                 }
-                allBytes.append(buf.readString(length: buf.readableBytes) ?? "THIS IS WRONG")
-                return self.eventLoop.makeSucceededFuture(())
+                allBytes.withLockedValue {
+                    $0.append(buf.readString(length: buf.readableBytes) ?? "THIS IS WRONG")
+                }
+                return eventLoop!.makeSucceededFuture(())
             }
 
             do {
@@ -365,7 +440,7 @@ class NonBlockingFileIOTest: XCTestCase {
                 try writeFH.close()
 
                 try f.wait()
-                XCTAssertEqual("0123456789", allBytes)
+                XCTAssertEqual("0123456789", allBytes.withLockedValue { $0 })
             } catch {
                 innerError = error
             }
@@ -376,7 +451,7 @@ class NonBlockingFileIOTest: XCTestCase {
 
     func testChunkSizeMoreThanTotal() throws {
         let content = "0123456789"
-        var numCalls = 0
+        let numCalls = Counter(0)
         try withTemporaryFile(content: content) { (fileHandle, path) -> Void in
             let fr = FileRegion(fileHandle: fileHandle, readerIndex: 0, endIndex: 5)
             try self.fileIO.readChunked(
@@ -384,19 +459,22 @@ class NonBlockingFileIOTest: XCTestCase {
                 chunkSize: 10,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
+            ) { [eventLoop = self.eventLoop] buf in
                 var buf = buf
-                XCTAssertTrue(self.eventLoop.inEventLoop)
+                XCTAssertTrue(eventLoop!.inEventLoop)
                 XCTAssertEqual(5, buf.readableBytes)
                 XCTAssertEqual("01234", buf.readString(length: buf.readableBytes) ?? "bad")
-                numCalls += 1
-                return self.eventLoop.makeSucceededFuture(())
+                numCalls.increment()
+                return eventLoop!.makeSucceededFuture(())
             }.wait()
         }
-        XCTAssertEqual(1, numCalls)
+        XCTAssertEqual(1, numCalls.value)
     }
 
     func testFileRegionReadFromPipeFails() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipes are not supported on Windows")
+        #endif
         try withPipe { readFH, writeFH in
             try! writeFH.withUnsafeFileDescriptor { writeFD in
                 _ = try! Posix.write(descriptor: writeFD, pointer: "ABC", size: 3)
@@ -408,9 +486,9 @@ class NonBlockingFileIOTest: XCTestCase {
                     chunkSize: 10,
                     allocator: self.allocator,
                     eventLoop: self.eventLoop
-                ) { buf in
+                ) { [eventLoop = self.eventLoop] buf in
                     XCTFail("this shouldn't have been called")
-                    return self.eventLoop.makeSucceededFuture(())
+                    return eventLoop!.makeSucceededFuture(())
                 }.wait()
             ) { error in
                 XCTAssertEqual(ESPIPE, (error as? IOError)?.errnoCode)
@@ -420,6 +498,9 @@ class NonBlockingFileIOTest: XCTestCase {
     }
 
     func testReadFromNonBlockingPipeFails() throws {
+        #if os(Windows)
+        throw XCTSkip("Anonymous pipes with these semantics are not available on Windows")
+        #else
         try withPipe { readFH, writeFH in
             do {
                 try readFH.withUnsafeFileDescriptor { readFD in
@@ -433,9 +514,9 @@ class NonBlockingFileIOTest: XCTestCase {
                     chunkSize: 10,
                     allocator: self.allocator,
                     eventLoop: self.eventLoop
-                ) { buf in
+                ) { [eventLoop = self.eventLoop] buf in
                     XCTFail("this shouldn't have been called")
-                    return self.eventLoop.makeSucceededFuture(())
+                    return eventLoop!.makeSucceededFuture(())
                 }.wait()
                 XCTFail("succeeded and shouldn't have")
             } catch let e as NonBlockingFileIO.Error where e == NonBlockingFileIO.Error.descriptorSetToNonBlocking {
@@ -445,11 +526,12 @@ class NonBlockingFileIOTest: XCTestCase {
             }
             return [readFH, writeFH]
         }
+        #endif
     }
 
     func testSeekPointerIsSetToFront() throws {
         let content = "0123456789"
-        var numCalls = 0
+        let numCalls = Counter(0)
         try withTemporaryFile(content: content) { (fileHandle, path) -> Void in
             try self.fileIO.readChunked(
                 fileHandle: fileHandle,
@@ -457,21 +539,21 @@ class NonBlockingFileIOTest: XCTestCase {
                 chunkSize: 9,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
+            ) { [eventLoop = self.eventLoop] buf in
                 var buf = buf
-                numCalls += 1
-                XCTAssertTrue(self.eventLoop.inEventLoop)
-                if numCalls == 1 {
+                numCalls.increment()
+                XCTAssertTrue(eventLoop!.inEventLoop)
+                if numCalls.value == 1 {
                     XCTAssertEqual(9, buf.readableBytes)
                     XCTAssertEqual("012345678", buf.readString(length: buf.readableBytes) ?? "bad")
                 } else {
                     XCTAssertEqual(1, buf.readableBytes)
                     XCTAssertEqual("9", buf.readString(length: buf.readableBytes) ?? "bad")
                 }
-                return self.eventLoop.makeSucceededFuture(())
+                return eventLoop!.makeSucceededFuture(())
             }.wait()
         }
-        XCTAssertEqual(2, numCalls)
+        XCTAssertEqual(2, numCalls.value)
     }
 
     func testReadingFileSize() throws {
@@ -665,6 +747,9 @@ class NonBlockingFileIOTest: XCTestCase {
     }
 
     func testFileOpenFails() throws {
+        #if os(Windows)
+        throw XCTSkip("Opening a nonexistent file reports a different errno on Windows")
+        #endif
         do {
             try self.fileIO.openFile(
                 _deprecatedPath: "/dev/null/this/does/not/exist",
@@ -723,7 +808,11 @@ class NonBlockingFileIOTest: XCTestCase {
                     try fileHandle.withUnsafeFileDescriptor { fd -> ssize_t in
                         var data: UInt8 = 0
                         return withUnsafeMutableBytes(of: &data) { ptr in
+                            #if os(Windows)
+                            ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                            #else
                             read(fd, ptr.baseAddress, ptr.count)
+                            #endif
                         }
                     }
                 )
@@ -748,7 +837,11 @@ class NonBlockingFileIOTest: XCTestCase {
                     try fileHandle.withUnsafeFileDescriptor { fd -> ssize_t in
                         var data: UInt8 = 0
                         return withUnsafeMutableBytes(of: &data) { ptr in
+                            #if os(Windows)
+                            ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                            #else
                             read(fd, ptr.baseAddress, ptr.count)
+                            #endif
                         }
                     }
                 )
@@ -807,7 +900,11 @@ class NonBlockingFileIOTest: XCTestCase {
                             var data: UInt16 = 0
                             try Posix.lseek(descriptor: fd, offset: 0, whence: SEEK_SET)
                             let readReturn = withUnsafeMutableBytes(of: &data) { ptr in
+                                #if os(Windows)
+                                ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                                #else
                                 read(fd, ptr.baseAddress, ptr.count)
+                                #endif
                             }
                             XCTAssertEqual(
                                 UInt16(bigEndian: (UInt16(UInt8(ascii: "X")) << 8) | UInt16(UInt8(ascii: "Y"))),
@@ -872,7 +969,11 @@ class NonBlockingFileIOTest: XCTestCase {
                             var data: UInt16 = 0
                             try Posix.lseek(descriptor: fd, offset: 0, whence: SEEK_SET)
                             let readReturn = withUnsafeMutableBytes(of: &data) { ptr in
+                                #if os(Windows)
+                                ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                                #else
                                 read(fd, ptr.baseAddress, ptr.count)
+                                #endif
                             }
                             XCTAssertEqual(UInt16(bigEndian: UInt16(UInt8(ascii: "Y")) << 8), data)
                             return readReturn
@@ -909,7 +1010,7 @@ class NonBlockingFileIOTest: XCTestCase {
     func testReadChunkedFromOffset() {
         XCTAssertNoThrow(
             try withTemporaryFile(content: "hello world") { (fileHandle, path) in
-                var numberOfCalls = 0
+                let numberOfCalls = Counter(0)
                 try self.fileIO.readChunked(
                     fileHandle: fileHandle,
                     fromOffset: 6,
@@ -917,9 +1018,9 @@ class NonBlockingFileIOTest: XCTestCase {
                     chunkSize: 2,
                     allocator: .init(),
                     eventLoop: self.eventLoop
-                ) { buffer in
-                    numberOfCalls += 1
-                    switch numberOfCalls {
+                ) { [eventLoop = self.eventLoop] buffer in
+                    numberOfCalls.increment()
+                    switch numberOfCalls.value {
                     case 1:
                         XCTAssertEqual("wo", String(decoding: buffer.readableBytesView, as: Unicode.UTF8.self))
                     case 2:
@@ -929,14 +1030,14 @@ class NonBlockingFileIOTest: XCTestCase {
                     default:
                         XCTFail()
                     }
-                    return self.eventLoop.makeSucceededFuture(())
+                    return eventLoop!.makeSucceededFuture(())
                 }.wait()
             }
         )
     }
 
     func testReadChunkedFromOffsetAfterEOFDeliversExactlyOneChunk() {
-        var numberOfCalls = 0
+        let numberOfCalls = Counter(0)
         XCTAssertNoThrow(
             try withTemporaryFile(content: "hello world") { (fileHandle, path) in
                 try self.fileIO.readChunked(
@@ -946,18 +1047,18 @@ class NonBlockingFileIOTest: XCTestCase {
                     chunkSize: 2,
                     allocator: .init(),
                     eventLoop: self.eventLoop
-                ) { buffer in
-                    numberOfCalls += 1
-                    XCTAssertEqual(1, numberOfCalls)
+                ) { [eventLoop = self.eventLoop] buffer in
+                    numberOfCalls.increment()
+                    XCTAssertEqual(1, numberOfCalls.value)
                     XCTAssertEqual(0, buffer.readableBytes)
-                    return self.eventLoop.makeSucceededFuture(())
+                    return eventLoop!.makeSucceededFuture(())
                 }.wait()
             }
         )
     }
 
     func testReadChunkedFromEOFDeliversExactlyOneChunk() {
-        var numberOfCalls = 0
+        let numberOfCalls = Counter(0)
         XCTAssertNoThrow(
             try withTemporaryFile(content: "") { (fileHandle, path) in
                 try self.fileIO.readChunked(
@@ -966,11 +1067,11 @@ class NonBlockingFileIOTest: XCTestCase {
                     chunkSize: 2,
                     allocator: .init(),
                     eventLoop: self.eventLoop
-                ) { buffer in
-                    numberOfCalls += 1
-                    XCTAssertEqual(1, numberOfCalls)
+                ) { [eventLoop = self.eventLoop] buffer in
+                    numberOfCalls.increment()
+                    XCTAssertEqual(1, numberOfCalls.value)
                     XCTAssertEqual(0, buffer.readableBytes)
-                    return self.eventLoop.makeSucceededFuture(())
+                    return eventLoop!.makeSucceededFuture(())
                 }.wait()
             }
         )
@@ -1012,16 +1113,16 @@ class NonBlockingFileIOTest: XCTestCase {
     func testReadChunkedFromOffsetFileRegion() {
         XCTAssertNoThrow(
             try withTemporaryFile(content: "hello world") { (fileHandle, path) in
-                var numberOfCalls = 0
+                let numberOfCalls = Counter(0)
                 let fileRegion = FileRegion(fileHandle: fileHandle, readerIndex: 6, endIndex: 11)
                 try self.fileIO.readChunked(
                     fileRegion: fileRegion,
                     chunkSize: 2,
                     allocator: .init(),
                     eventLoop: self.eventLoop
-                ) { buffer in
-                    numberOfCalls += 1
-                    switch numberOfCalls {
+                ) { [eventLoop = self.eventLoop] buffer in
+                    numberOfCalls.increment()
+                    switch numberOfCalls.value {
                     case 1:
                         XCTAssertEqual("wo", String(decoding: buffer.readableBytesView, as: Unicode.UTF8.self))
                     case 2:
@@ -1031,7 +1132,7 @@ class NonBlockingFileIOTest: XCTestCase {
                     default:
                         XCTFail()
                     }
-                    return self.eventLoop.makeSucceededFuture(())
+                    return eventLoop!.makeSucceededFuture(())
                 }.wait()
             }
         )
@@ -1055,11 +1156,11 @@ class NonBlockingFileIOTest: XCTestCase {
                         chunkSize: 1,
                         allocator: self.allocator,
                         eventLoop: self.eventLoop
-                    ) { buffer in
+                    ) { [eventLoop = self.eventLoop] buffer in
                         numberOfCalls.wrappingIncrement(ordering: .relaxed)
                         XCTAssertEqual(1, buffer.readableBytes)
                         XCTAssertEqual(UInt8(ascii: "X"), buffer.readableBytesView.first)
-                        return self.eventLoop.makeSucceededFuture(())
+                        return eventLoop!.makeSucceededFuture(())
                     }.wait()
                 )
                 XCTAssertEqual(numberOfChunks, numberOfCalls.load(ordering: .relaxed))
@@ -1086,6 +1187,9 @@ class NonBlockingFileIOTest: XCTestCase {
         }
     }
 
+    #if !os(Windows)
+    // These use POSIX-only NonBlockingFileIO primitives (lstat/symlink/listDirectory/
+    // createDirectory) and mode constants (S_IRWXU/S_IFLNK) unavailable on Windows.
     func testLStat() throws {
         XCTAssertNoThrow(
             try withTemporaryFile(content: "hello, world") { _, path in
@@ -1236,11 +1340,12 @@ class NonBlockingFileIOTest: XCTestCase {
             }
         )
     }
+    #endif
 
     func testChunkedReadingToleratesChunkHandlersWithForeignEventLoops() throws {
         let content = "hello"
         let contentBytes = Array(content.utf8)
-        var numCalls = 0
+        let numCalls = Counter(0)
         let otherGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         defer {
             try! otherGroup.syncShutdownGracefully()
@@ -1252,16 +1357,16 @@ class NonBlockingFileIOTest: XCTestCase {
                 chunkSize: 1,
                 allocator: self.allocator,
                 eventLoop: self.eventLoop
-            ) { buf in
+            ) { [eventLoop = self.eventLoop] buf in
                 var buf = buf
-                XCTAssertTrue(self.eventLoop.inEventLoop)
+                XCTAssertTrue(eventLoop!.inEventLoop)
                 XCTAssertEqual(1, buf.readableBytes)
-                XCTAssertEqual(contentBytes[numCalls], buf.readBytes(length: 1)?.first!)
-                numCalls += 1
+                XCTAssertEqual(contentBytes[numCalls.value], buf.readBytes(length: 1)?.first!)
+                numCalls.increment()
                 return otherGroup.next().makeSucceededFuture(())
             }.wait()
         }
-        XCTAssertEqual(content.utf8.count, numCalls)
+        XCTAssertEqual(content.utf8.count, numCalls.value)
     }
 
 }
@@ -1332,11 +1437,11 @@ extension NonBlockingFileIOTest {
     }
 
     func testAsyncDoesNotBlockTheThreadOrEventLoop() async throws {
-        try await withPipe { readFH, writeFH in
-            async let byteBufferTask = try await self.fileIO.read(
+        try await withPipe { [fileIO, allocator] readFH, writeFH in
+            async let byteBufferTask = try await fileIO!.read(
                 fileHandle: readFH,
                 byteCount: 10,
-                allocator: self.allocator
+                allocator: allocator!
             )
             do {
                 try await self.threadPool.runIfActive {
@@ -1372,11 +1477,11 @@ extension NonBlockingFileIOTest {
     }
 
     func testAsyncReadDoesNotReadShort() async throws {
-        try await withPipe { readFH, writeFH in
-            async let bufferTask = try await self.fileIO.read(
+        try await withPipe { [fileIO, allocator] readFH, writeFH in
+            async let bufferTask = try await fileIO!.read(
                 fileHandle: readFH,
                 byteCount: 10,
-                allocator: self.allocator
+                allocator: allocator!
             )
             for i in 0..<10 {
                 try await Task.sleep(nanoseconds: 5_000_000)
@@ -1404,7 +1509,9 @@ extension NonBlockingFileIOTest {
             { (filehandle, path) -> Void in
                 let content = try await self.fileIO.read(
                     fileHandle: filehandle,
-                    byteCount: Int(Int32.max) + 10,
+                    // There's a runtime check above, use overflow addition to stop the compilation
+                    // from failing on 32-bit platforms.
+                    byteCount: Int(Int32.max) &+ 10,
                     allocator: .init()
                 )
                 XCTAssertEqual(String(buffer: content), "some-dummy-content")
@@ -1584,6 +1691,9 @@ extension NonBlockingFileIOTest {
     }
 
     func testAsyncFileOpenFails() async throws {
+        #if os(Windows)
+        throw XCTSkip("Opening a nonexistent file reports a different errno on Windows")
+        #endif
         do {
             _ = try await self.fileIO.withFileRegion(_deprecatedPath: "/dev/null/this/does/not/exist") { _ in }
             XCTFail("should've thrown")
@@ -1631,7 +1741,11 @@ extension NonBlockingFileIOTest {
                     try fileHandle.withUnsafeFileDescriptor { fd -> ssize_t in
                         var data: UInt8 = 0
                         return withUnsafeMutableBytes(of: &data) { ptr in
+                            #if os(Windows)
+                            ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                            #else
                             read(fd, ptr.baseAddress, ptr.count)
+                            #endif
                         }
                     }
                 )
@@ -1651,7 +1765,11 @@ extension NonBlockingFileIOTest {
                     try fileHandle.withUnsafeFileDescriptor { fd -> ssize_t in
                         var data: UInt8 = 0
                         return withUnsafeMutableBytes(of: &data) { ptr in
+                            #if os(Windows)
+                            ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                            #else
                             read(fd, ptr.baseAddress, ptr.count)
+                            #endif
                         }
                     }
                 )
@@ -1703,7 +1821,11 @@ extension NonBlockingFileIOTest {
                             var data: UInt16 = 0
                             try Posix.lseek(descriptor: fd, offset: 0, whence: SEEK_SET)
                             let readReturn = withUnsafeMutableBytes(of: &data) { ptr in
+                                #if os(Windows)
+                                ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                                #else
                                 read(fd, ptr.baseAddress, ptr.count)
+                                #endif
                             }
                             XCTAssertEqual(
                                 UInt16(bigEndian: (UInt16(UInt8(ascii: "X")) << 8) | UInt16(UInt8(ascii: "Y"))),
@@ -1760,7 +1882,11 @@ extension NonBlockingFileIOTest {
                             var data: UInt16 = 0
                             try Posix.lseek(descriptor: fd, offset: 0, whence: SEEK_SET)
                             let readReturn = withUnsafeMutableBytes(of: &data) { ptr in
+                                #if os(Windows)
+                                ssize_t(read(fd, ptr.baseAddress, CUnsignedInt(ptr.count)))
+                                #else
                                 read(fd, ptr.baseAddress, ptr.count)
+                                #endif
                             }
                             XCTAssertEqual(UInt16(bigEndian: UInt16(UInt8(ascii: "Y")) << 8), data)
                             return readReturn
@@ -1819,6 +1945,8 @@ extension NonBlockingFileIOTest {
         }
     }
 
+    #if !os(Windows)
+    // These use POSIX-only NonBlockingFileIO primitives unavailable on Windows.
     func testAsyncLStat() async throws {
         try await withTemporaryFile(content: "hello, world") { _, path in
             let stat = try await self.fileIO.lstat(path: path)
@@ -1932,4 +2060,5 @@ extension NonBlockingFileIOTest {
             }
         }
     }
+    #endif
 }

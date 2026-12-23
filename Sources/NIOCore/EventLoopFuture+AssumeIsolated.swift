@@ -20,7 +20,8 @@
 /// domains.
 ///
 /// Using this type relaxes the need to have the closures for ``EventLoop/execute(_:)``,
-/// ``EventLoop/submit(_:)``, and ``EventLoop/scheduleTask(in:_:)`` to be `@Sendable`.
+/// ``EventLoop/submit(_:)``, ``EventLoop/scheduleTask(in:_:)``,
+/// and ``EventLoop/scheduleCallback(in:handler:)`` to be `@Sendable`.
 public struct NIOIsolatedEventLoop {
     @usableFromInline
     let _wrapped: EventLoop
@@ -125,6 +126,102 @@ public struct NIOIsolatedEventLoop {
         return .init(promise: promise, cancellationTask: { scheduled.cancel() })
     }
 
+    /// Schedule a callback at a given time.
+    ///
+    /// - Parameters:
+    ///   - deadline: The instant in time before which the task will not execute.
+    ///   - handler: The handler that defines the behavior of the callback when executed or canceled.
+    /// - Returns: A ``NIOScheduledCallback`` that can be used to cancel the scheduled callback.
+    @discardableResult
+    @available(*, noasync)
+    @inlinable
+    public func scheduleCallback(
+        at deadline: NIODeadline,
+        handler: some NIOScheduledCallbackHandler
+    ) throws -> NIOScheduledCallback {
+        try self._wrapped._scheduleCallbackIsolatedUnsafeUnchecked(at: deadline, handler: handler)
+    }
+
+    /// Schedule a callback after given time.
+    ///
+    /// - Parameters:
+    ///   - amount: The amount of time before which the task will not execute.
+    ///   - handler: The handler that defines the behavior of the callback when executed or canceled.
+    ///  - Returns: A ``NIOScheduledCallback`` that can be used to cancel the scheduled callback.
+    @discardableResult
+    @available(*, noasync)
+    @inlinable
+    public func scheduleCallback(
+        in amount: TimeAmount,
+        handler: some NIOScheduledCallbackHandler
+    ) throws -> NIOScheduledCallback {
+        try self._wrapped._scheduleCallbackIsolatedUnsafeUnchecked(in: amount, handler: handler)
+    }
+
+    /// Cancel a scheduled callback.
+    @inlinable
+    @available(*, noasync)
+    public func cancelScheduledCallback(_ scheduledCallback: NIOScheduledCallback) {
+        self._wrapped.preconditionInEventLoop()
+        self._wrapped.cancelScheduledCallback(scheduledCallback)
+    }
+
+    /// Creates and returns a new `EventLoopFuture` that is already marked as success. Notifications
+    /// will be done using this `EventLoop` as execution `NIOThread`.
+    ///
+    /// - Parameters:
+    ///   - value: the value that is used by the `EventLoopFuture`.
+    /// - Returns: a succeeded `EventLoopFuture`.
+    @inlinable
+    @available(*, noasync)
+    public func makeSucceededFuture<Success>(_ value: Success) -> EventLoopFuture<Success> {
+        let promise = self._wrapped.makePromise(of: Success.self)
+        promise.assumeIsolatedUnsafeUnchecked().succeed(value)
+        return promise.futureResult
+    }
+
+    /// Creates and returns a new `EventLoopFuture` that is already marked as failed. Notifications
+    /// will be done using this `EventLoop`.
+    ///
+    /// - Parameters:
+    ///   - error: the `Error` that is used by the `EventLoopFuture`.
+    /// - Returns: a failed `EventLoopFuture`.
+    @inlinable
+    @available(*, noasync)
+    public func makeFailedFuture<Success>(_ error: Error) -> EventLoopFuture<Success> {
+        let promise = self._wrapped.makePromise(of: Success.self)
+        promise.fail(error)
+        return promise.futureResult
+    }
+
+    /// Creates and returns a new `EventLoopFuture` that is marked as succeeded or failed with the
+    /// value held by `result`.
+    ///
+    /// - Parameters:
+    ///   - result: The value that is used by the `EventLoopFuture`
+    /// - Returns: A completed `EventLoopFuture`.
+    @inlinable
+    @available(*, noasync)
+    public func makeCompletedFuture<Success>(_ result: Result<Success, Error>) -> EventLoopFuture<Success> {
+        let promise = self._wrapped.makePromise(of: Success.self)
+        promise.assumeIsolatedUnsafeUnchecked().completeWith(result)
+        return promise.futureResult
+    }
+
+    /// Creates and returns a new `EventLoopFuture` that is marked as succeeded or failed with the
+    /// value returned by `body`.
+    ///
+    /// - Parameters:
+    ///   - body: The function that is used to complete the `EventLoopFuture`
+    /// - Returns: A completed `EventLoopFuture`.
+    @inlinable
+    @available(*, noasync)
+    public func makeCompletedFuture<Success>(
+        withResultOf body: () throws -> Success
+    ) -> EventLoopFuture<Success> {
+        self.makeCompletedFuture(Result(catching: body))
+    }
+
     /// Returns the wrapped event loop.
     @inlinable
     public func nonisolated() -> any EventLoop {
@@ -175,6 +272,26 @@ extension EventLoopFuture {
             self._wrapped = _wrapped
         }
 
+        /// Returns the result of this future if it's available, `nil` otherwise.
+        @inlinable
+        public var result: Result<Value, any Error>? {
+            self._wrapped._value
+        }
+
+        /// Returns the value of this future if it's available, `nil` otherwise.
+        @inlinable
+        public var value: Value? {
+            get throws {
+                try self.result?.get()
+            }
+        }
+
+        /// Returns whether the future has completed and already holds a value.
+        @inlinable
+        public var isComplete: Bool {
+            self._wrapped._value != nil
+        }
+
         /// When the current `EventLoopFuture<Value>` is fulfilled, run the provided callback,
         /// which will provide a new `EventLoopFuture`.
         ///
@@ -223,6 +340,48 @@ extension EventLoopFuture {
                     } else {
                         futureU.cascade(to: next)
                         return CallbackList()
+                    }
+                case .failure(let error):
+                    return next._setValue(value: .failure(error))
+                }
+            }
+            return next.futureResult.assumeIsolatedUnsafeUnchecked()
+        }
+
+        /// When the current `EventLoopFuture<Value>.Isolated` is fulfilled, run the provided callback,
+        /// which will provide a new `EventLoopFuture.Isolated`.
+        ///
+        /// This allows you to dynamically dispatch new asynchronous tasks as phases in a
+        /// longer series of processing steps. Note that you can use the results of the
+        /// current `EventLoopFuture<Value>.Isolated` when determining how to dispatch the next operation.
+        ///
+        /// Because the callback returns an `EventLoopFuture<NewValue>.Isolated`, the caller is asserting
+        /// that the future returned from the callback is bound to the same ``EventLoop`` as this future.
+        /// `EventLoopFuture<NewValue>.Isolated` can only be constructed via
+        /// ``EventLoopFuture/assumeIsolated()``, which requires being on the future's event loop.
+        ///
+        /// - Note: The `NewValue` need not be `Sendable` since the isolation domains of this future
+        /// and the future returned from the callback must be the same. Call ``nonisolated()`` on the
+        /// result if you need a non-isolated ``EventLoopFuture``.
+        ///
+        /// - Parameters:
+        ///   - callback: Function that will receive the value of this `EventLoopFuture.Isolated` and return
+        ///         a new `EventLoopFuture.Isolated`.
+        /// - Returns: A future that will receive the eventual value.
+        @inlinable
+        @available(*, noasync)
+        public func flatMapIsolated<NewValue>(
+            _ callback: @escaping (Value) -> EventLoopFuture<NewValue>.Isolated
+        ) -> EventLoopFuture<NewValue>.Isolated {
+            let next = EventLoopPromise<NewValue>.makeUnleakablePromise(eventLoop: self._wrapped.eventLoop)
+            let base = self._wrapped
+            base._whenCompleteIsolated {
+                switch base._value! {
+                case .success(let t):
+                    let futureU = callback(t)
+                    futureU._wrapped.eventLoop.assertInEventLoop()
+                    return futureU._wrapped._addCallback {
+                        next._setValue(value: futureU._wrapped._value!)
                     }
                 case .failure(let error):
                     return next._setValue(value: .failure(error))
@@ -383,6 +542,43 @@ extension EventLoopFuture {
                     } else {
                         t.cascade(to: next)
                         return CallbackList()
+                    }
+                }
+            }
+            return next.futureResult.assumeIsolatedUnsafeUnchecked()
+        }
+
+        /// When the current `EventLoopFuture<Value>.Isolated` is in an error state, run the provided callback, which
+        /// may recover from the error by returning an `EventLoopFuture<NewValue>.Isolated`. The callback is intended to potentially
+        /// recover from the error by returning a new `EventLoopFuture.Isolated` that will eventually contain the recovered
+        /// result.
+        ///
+        /// If the callback cannot recover it should return a failed `EventLoopFuture.Isolated`.
+        ///
+        /// - Note: The `Value` need not be `Sendable` since the isolation domains of this future and the future returned from the callback
+        /// must be the same
+        ///
+        /// - Parameters:
+        ///   - callback: Function that will receive the error value of this `EventLoopFuture.Isolated` and return
+        ///         a new value lifted into a new `EventLoopFuture.Isolated`.
+        /// - Returns: A future that will receive the recovered value.
+        @inlinable
+        @available(*, noasync)
+        public func flatMapError(
+            _ callback: @escaping (Error) -> EventLoopFuture<Value>.Isolated
+        ) -> EventLoopFuture<Value>.Isolated {
+            let next = EventLoopPromise<Value>.makeUnleakablePromise(eventLoop: self._wrapped.eventLoop)
+            let base = self._wrapped
+
+            base._whenCompleteIsolated {
+                switch base._value! {
+                case .success(let t):
+                    return next._setValue(value: .success(t))
+                case .failure(let e):
+                    let t = callback(e)
+                    t._wrapped.eventLoop.assertInEventLoop()
+                    return t._wrapped._addCallback {
+                        next._setValue(value: t._wrapped._value!)
                     }
                 }
             }
@@ -641,6 +837,13 @@ extension EventLoopPromise {
         @inlinable
         init(_wrapped: EventLoopPromise<Value>) {
             self._wrapped = _wrapped
+        }
+
+        /// Returns the `EventLoopFuture.Isolated` which will be notified once the execution of the scheduled task completes.
+        @inlinable
+        @available(*, noasync)
+        public var futureResult: EventLoopFuture<Value>.Isolated {
+            self._wrapped.futureResult.assumeIsolated()
         }
 
         /// Deliver a successful result to the associated `EventLoopFuture<Value>` object.

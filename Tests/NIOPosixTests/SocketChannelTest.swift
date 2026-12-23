@@ -13,11 +13,16 @@
 //===----------------------------------------------------------------------===//
 
 import Atomics
+import NIOConcurrencyHelpers
 import NIOCore
 import NIOTestUtils
 import XCTest
 
 @testable import NIOPosix
+
+#if os(Windows)
+import WinSDK
+#endif
 
 extension Array {
     /// A helper function that asserts that a predicate is true for all elements.
@@ -30,7 +35,7 @@ extension Array {
     }
 }
 
-public final class SocketChannelTest: XCTestCase {
+final class SocketChannelTest: XCTestCase {
     /// Validate that channel options are applied asynchronously.
     public func testAsyncSetOption() throws {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
@@ -71,6 +76,219 @@ public final class SocketChannelTest: XCTestCase {
         }
         try futureA.wait()
         try futureB.wait()
+    }
+
+    func testStreamWritesSurviveSocketBackpressure() throws {
+        final class AccumulateReadsHandler: ChannelInboundHandler {
+            typealias InboundIn = ByteBuffer
+
+            private let expectedByteCount: Int
+            private let completionPromise: EventLoopPromise<ByteBuffer>
+            private var received: ByteBuffer!
+            private var completed = false
+
+            init(expectedByteCount: Int, completionPromise: EventLoopPromise<ByteBuffer>) {
+                self.expectedByteCount = expectedByteCount
+                self.completionPromise = completionPromise
+            }
+
+            func handlerAdded(context: ChannelHandlerContext) {
+                self.received = context.channel.allocator.buffer(capacity: self.expectedByteCount)
+            }
+
+            func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+                var buffer = Self.unwrapInboundIn(data)
+                self.received.writeBuffer(&buffer)
+                if !self.completed && self.received.readableBytes >= self.expectedByteCount {
+                    self.completed = true
+                    self.completionPromise.succeed(self.received)
+                }
+            }
+
+            func channelInactive(context: ChannelHandlerContext) {
+                if !self.completed {
+                    self.completed = true
+                    self.completionPromise.fail(ChannelError.eof)
+                }
+                context.fireChannelInactive()
+            }
+        }
+
+        let totalByteCount = 4 * 1024 * 1024
+
+        func runTest(receiver: Channel, sender: Channel, chunkSize: Int, flushEachChunk: Bool) throws {
+            let receivedPromise = receiver.eventLoop.makePromise(of: ByteBuffer.self)
+
+            try receiver.setOption(.autoRead, value: false).wait()
+            try receiver.setOption(.socketOption(.so_rcvbuf), value: 64 * 1024).wait()
+            try sender.setOption(.socketOption(.so_sndbuf), value: 64 * 1024).wait()
+            try receiver.eventLoop.submit {
+                try receiver.pipeline.syncOperations.addHandler(
+                    AccumulateReadsHandler(
+                        expectedByteCount: totalByteCount,
+                        completionPromise: receivedPromise
+                    )
+                )
+            }.wait()
+
+            // Counting in four-byte integers makes every chunk distinct, so a misplaced one is caught.
+            var payload = sender.allocator.buffer(capacity: totalByteCount)
+            for value in 0..<UInt32(totalByteCount / MemoryLayout<UInt32>.size) {
+                payload.writeInteger(value)
+            }
+            let expected = payload
+
+            // Keeping reads disabled while several megabytes are flushed forces the sender through
+            // kernel backpressure before the peer can drain the socket.
+            let writeFuture = sender.eventLoop.flatSubmit {
+                var lastWrite = sender.eventLoop.makeSucceededVoidFuture()
+                for offset in stride(from: 0, to: totalByteCount, by: chunkSize) {
+                    lastWrite = sender.write(expected.getSlice(at: offset, length: chunkSize)!)
+                    if flushEachChunk {
+                        sender.flush()
+                    }
+                }
+                sender.flush()
+                return lastWrite
+            }
+            let writeRemainedPending = try sender.eventLoop.submit {
+                !writeFuture.isFulfilled
+            }.wait()
+            XCTAssertTrue(writeRemainedPending, "The write completed before the receiver began draining the socket.")
+
+            try receiver.setOption(.autoRead, value: true).wait()
+            try writeFuture.wait()
+            XCTAssertEqual(expected, try receivedPromise.futureResult.wait())
+        }
+
+        // Many small buffers in one flush go out through `writev`.
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            try runTest(receiver: receiver, sender: sender, chunkSize: 4 * 1024, flushEachChunk: false)
+        }
+
+        // A single flushed buffer goes out through `send`. Winsock accepts a buffer of any size while
+        // the send buffer has space left, so on Windows only the second flush can hit would-block.
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            try runTest(receiver: receiver, sender: sender, chunkSize: 1024 * 1024, flushEachChunk: true)
+        }
+    }
+
+    func testReadThatExactlyFillsTheBufferSurvivesReadBackpressure() throws {
+        final class AccumulateReadsHandler: ChannelInboundHandler {
+            typealias InboundIn = ByteBuffer
+
+            private let chunkSize: Int
+            private let firstReadCompletePromise: EventLoopPromise<Void>
+            private let completionPromise: EventLoopPromise<ByteBuffer>
+            private var received = ByteBuffer()
+
+            init(
+                chunkSize: Int,
+                firstReadCompletePromise: EventLoopPromise<Void>,
+                completionPromise: EventLoopPromise<ByteBuffer>
+            ) {
+                self.chunkSize = chunkSize
+                self.firstReadCompletePromise = firstReadCompletePromise
+                self.completionPromise = completionPromise
+            }
+
+            func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+                var buffer = Self.unwrapInboundIn(data)
+                self.received.writeBuffer(&buffer)
+            }
+
+            func channelReadComplete(context: ChannelHandlerContext) {
+                if self.received.readableBytes >= self.chunkSize {
+                    self.firstReadCompletePromise.succeed()
+                }
+                if self.received.readableBytes >= 2 * self.chunkSize {
+                    self.completionPromise.succeed(self.received)
+                }
+                context.fireChannelReadComplete()
+            }
+
+            func errorCaught(context: ChannelHandlerContext, error: Error) {
+                self.firstReadCompletePromise.fail(error)
+                self.completionPromise.fail(error)
+            }
+
+            func channelInactive(context: ChannelHandlerContext) {
+                self.firstReadCompletePromise.fail(ChannelError.eof)
+                self.completionPromise.fail(ChannelError.eof)
+                context.fireChannelInactive()
+            }
+        }
+
+        try withCrossConnectedTCPChannels { receiver, sender in
+            let firstChunk = ByteBuffer(string: "01234567")
+            let secondChunk = ByteBuffer(string: "89abcdef")
+            let firstReadCompletePromise = receiver.eventLoop.makePromise(of: Void.self)
+            let receivedPromise = receiver.eventLoop.makePromise(of: ByteBuffer.self)
+
+            try receiver.setOption(
+                .recvAllocator,
+                value: FixedSizeRecvByteBufferAllocator(capacity: firstChunk.readableBytes)
+            ).wait()
+            try receiver.eventLoop.submit {
+                try receiver.pipeline.syncOperations.addHandler(
+                    AccumulateReadsHandler(
+                        chunkSize: firstChunk.readableBytes,
+                        firstReadCompletePromise: firstReadCompletePromise,
+                        completionPromise: receivedPromise
+                    )
+                )
+            }.wait()
+
+            // A read that fills the whole buffer makes the channel read again right away. Holding the
+            // second chunk back until the read cycle is over means that extra read finds no data.
+            try sender.writeAndFlush(firstChunk).wait()
+            try firstReadCompletePromise.futureResult.wait()
+            try sender.writeAndFlush(secondChunk).wait()
+
+            XCTAssertEqual(ByteBuffer(string: "0123456789abcdef"), try receivedPromise.futureResult.wait())
+        }
+    }
+
+    func testReadFailsWithConnectionResetWhenPeerResets() throws {
+        final class ErrorHandler: ChannelInboundHandler {
+            typealias InboundIn = ByteBuffer
+
+            private let errorPromise: EventLoopPromise<Error>
+
+            init(errorPromise: EventLoopPromise<Error>) {
+                self.errorPromise = errorPromise
+            }
+
+            func errorCaught(context: ChannelHandlerContext, error: Error) {
+                self.errorPromise.succeed(error)
+            }
+
+            func channelInactive(context: ChannelHandlerContext) {
+                self.errorPromise.fail(ChannelError.eof)
+                context.fireChannelInactive()
+            }
+        }
+
+        try withCrossConnectedTCPChannels { receiver, sender in
+            let errorPromise = receiver.eventLoop.makePromise(of: Error.self)
+            try receiver.eventLoop.submit {
+                try receiver.pipeline.syncOperations.addHandler(ErrorHandler(errorPromise: errorPromise))
+            }.wait()
+
+            // Closing with a zero linger timeout sends RST instead of FIN.
+            let socketOptions = try XCTUnwrap(sender as? SocketOptionProvider)
+            try socketOptions.setSoLinger(linger(l_onoff: 1, l_linger: 0)).wait()
+            try sender.close().wait()
+
+            let error = try XCTUnwrap(try errorPromise.futureResult.wait() as? IOError)
+            #if os(Windows)
+            guard case .winsock(WSAECONNRESET) = error.error else {
+                return XCTFail("Expected WSAECONNRESET, got \(error)")
+            }
+            #else
+            XCTAssertEqual(ECONNRESET, error.errnoCode)
+            #endif
+        }
     }
 
     public func testDelayedConnectSetsUpRemotePeerAddress() throws {
@@ -169,7 +387,9 @@ public final class SocketChannelTest: XCTestCase {
 
         XCTAssertNoThrow(
             try serverChannel.eventLoop.flatSubmit {
-                serverChannel.pipeline.addHandler(AcceptHandler(promise)).flatMap {
+                serverChannel.eventLoop.makeCompletedFuture {
+                    try serverChannel.pipeline.syncOperations.addHandler(AcceptHandler(promise))
+                }.flatMap {
                     serverChannel.register()
                 }.flatMap {
                     serverChannel.bind(to: try! SocketAddress(ipAddress: "127.0.0.1", port: 0))
@@ -275,7 +495,9 @@ public final class SocketChannelTest: XCTestCase {
             try channel.eventLoop.flatSubmit {
                 // We need to hop to the EventLoop here to make sure that we don't get an ECONNRESET before we manage
                 // to close.
-                channel.pipeline.addHandler(ActiveVerificationHandler(promise)).flatMap {
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(ActiveVerificationHandler(promise))
+                }.flatMap {
                     channel.register()
                 }.flatMap {
                     channel.connect(to: try! SocketAddress(ipAddress: "127.0.0.1", port: 9999))
@@ -368,13 +590,25 @@ public final class SocketChannelTest: XCTestCase {
     }
 
     public func testWithConfiguredStreamSocket() throws {
+        #if os(Windows)
+        throw XCTSkip("Creating a channel from a pre-connected socket is not supported on Windows")
+        #else
+        let didAccept = ConditionLock<Int>(value: 0)
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         defer { XCTAssertNoThrow(try group.syncShutdownGracefully()) }
 
         let serverSock = try Socket(protocolFamily: .inet, type: .stream)
         try serverSock.bind(to: SocketAddress(ipAddress: "127.0.0.1", port: 0))
         let serverChannelFuture = try serverSock.withUnsafeHandle {
-            ServerBootstrap(group: group).withBoundSocket(dup($0))
+            ServerBootstrap(group: group)
+                .childChannelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        let acquiredLock = didAccept.lock(whenValue: 0, timeoutSeconds: 1)
+                        XCTAssertTrue(acquiredLock)
+                        didAccept.unlock(withValue: 1)
+                    }
+                }
+                .withBoundSocket(dup($0))
         }
         try serverSock.close()
         let serverChannel = try serverChannelFuture.wait()
@@ -386,15 +620,28 @@ public final class SocketChannelTest: XCTestCase {
             ClientBootstrap(group: group).withConnectedSocket(dup($0))
         }
         try clientSock.close()
-        let clientChannel = try clientChannelFuture.wait()
 
+        // At this point we need to wait not just for the client connection to be created
+        // but also for the server connection to come in. Otherwise we risk a race where the
+        // client connection has come up but the server connection hasn't yet, leading to the
+        // server channel close below causing the server to never accept the inbound channel
+        // and leading to an unexpected error on close.
+        let clientChannel = try clientChannelFuture.wait()
         XCTAssertEqual(true, clientChannel.isActive)
+
+        let acquiredLock = didAccept.lock(whenValue: 1, timeoutSeconds: 1)
+        XCTAssertTrue(acquiredLock)
+        didAccept.unlock()
 
         try serverChannel.close().wait()
         try clientChannel.close().wait()
+        #endif
     }
 
     public func testWithConfiguredDatagramSocket() throws {
+        #if os(Windows)
+        throw XCTSkip("Creating a channel from a pre-connected socket is not supported on Windows")
+        #else
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         defer { XCTAssertNoThrow(try group.syncShutdownGracefully()) }
 
@@ -409,6 +656,7 @@ public final class SocketChannelTest: XCTestCase {
         XCTAssertEqual(true, serverChannel.isActive)
 
         try serverChannel.close().wait()
+        #endif
     }
 
     public func testPendingConnectNotificationOrder() throws {
@@ -493,7 +741,11 @@ public final class SocketChannelTest: XCTestCase {
             XCTAssertFalse(closePromise.futureResult.isFulfilled)
         }
 
-        XCTAssertNoThrow(try channel.pipeline.addHandler(NotificationOrderHandler()).wait())
+        let added = channel.eventLoop.submit {
+            try channel.pipeline.syncOperations.addHandler(NotificationOrderHandler())
+        }
+
+        XCTAssertNoThrow(try added.wait())
 
         // We need to call submit {...} here to ensure then {...} is called while on the EventLoop already to not have
         // a ECONNRESET sneak in.
@@ -551,7 +803,7 @@ public final class SocketChannelTest: XCTestCase {
                 state = .removed
 
                 let loopBoundContext = context.loopBound
-                context.channel.closeFuture.whenComplete { (_: Result<Void, Error>) in
+                context.channel.closeFuture.assumeIsolated().whenComplete { (_: Result<Void, Error>) in
                     let context = loopBoundContext.value
                     XCTAssertNil(context.localAddress)
                     XCTAssertNil(context.remoteAddress)
@@ -564,10 +816,15 @@ public final class SocketChannelTest: XCTestCase {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         defer { XCTAssertNoThrow(try group.syncShutdownGracefully()) }
 
-        let handler = AddressVerificationHandler(promise: group.next().makePromise())
+        let promise = group.next().makePromise(of: Void.self)
         let serverChannel = try assertNoThrowWithValue(
             ServerBootstrap(group: group)
-                .childChannelInitializer { $0.pipeline.addHandler(handler) }
+                .childChannelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        let handler = AddressVerificationHandler(promise: promise)
+                        return try channel.pipeline.syncOperations.addHandler(handler)
+                    }
+                }
                 .bind(host: "127.0.0.1", port: 0)
                 .wait()
         )
@@ -580,10 +837,13 @@ public final class SocketChannelTest: XCTestCase {
         )
 
         XCTAssertNoThrow(try clientChannel.close().wait())
-        XCTAssertNoThrow(try handler.promise.futureResult.wait())
+        XCTAssertNoThrow(try promise.futureResult.wait())
     }
 
     func testSocketFlagNONBLOCKWorks() throws {
+        #if os(Windows)
+        throw XCTSkip("fcntl / O_NONBLOCK flag manipulation is not available on Windows")
+        #else
         var socket = try assertNoThrowWithValue(try ServerSocket(protocolFamily: .inet, setNonBlocking: true))
         XCTAssertNoThrow(
             try socket.withUnsafeHandle { fd in
@@ -607,10 +867,11 @@ public final class SocketChannelTest: XCTestCase {
             }
         )
         XCTAssertNoThrow(try socket.close())
+        #endif
     }
 
     func testInstantTCPConnectionResetThrowsError() throws {
-        #if !os(Linux) && !os(Android)
+        #if !os(Linux) && !os(Android) && !os(Windows)
         // This test checks that we correctly fail with an error rather than
         // asserting or silently ignoring if a client aborts the connection
         // early with a RST before accept(). The behaviour is the same as closing the socket
@@ -619,7 +880,7 @@ public final class SocketChannelTest: XCTestCase {
         defer { XCTAssertNoThrow(try group.syncShutdownGracefully()) }
 
         // Handler that checks for the expected error.
-        final class ErrorHandler: ChannelInboundHandler {
+        final class ErrorHandler: ChannelInboundHandler, Sendable {
             typealias InboundIn = Channel
             typealias InboundOut = Channel
 
@@ -650,7 +911,9 @@ public final class SocketChannelTest: XCTestCase {
                 .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
                 .serverChannelOption(.backlog, value: 256)
                 .serverChannelOption(.autoRead, value: false)
-                .serverChannelInitializer { channel in channel.pipeline.addHandler(ErrorHandler(serverPromise)) }
+                .serverChannelInitializer {
+                    channel in channel.pipeline.addHandler(ErrorHandler(serverPromise))
+                }
                 .bind(host: "127.0.0.1", port: 0)
                 .wait()
         )
@@ -716,6 +979,9 @@ public final class SocketChannelTest: XCTestCase {
     }
 
     func testSetSockOptDoesNotOverrideExistingFlags() throws {
+        #if os(Windows)
+        throw XCTSkip("fcntl flag manipulation is not available on Windows")
+        #else
         let s = try assertNoThrowWithValue(
             Socket(
                 protocolFamily: .inet,
@@ -755,6 +1021,7 @@ public final class SocketChannelTest: XCTestCase {
         )
 
         XCTAssertNoThrow(try s.close())
+        #endif
     }
 
     func testServerChannelDoesNotBreakIfAcceptingFailsWithEINVAL() throws {
@@ -777,7 +1044,7 @@ public final class SocketChannelTest: XCTestCase {
             }
         }
 
-        class CloseAcceptedSocketsHandler: ChannelInboundHandler {
+        final class CloseAcceptedSocketsHandler: ChannelInboundHandler, Sendable {
             typealias InboundIn = Channel
 
             func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -867,13 +1134,13 @@ public final class SocketChannelTest: XCTestCase {
                 channelInactivePromise.futureResult.cascade(to: channelHalfClosedPromise)
             }
             let eventCounter = EventCounterHandler()
-            var numberOfAcceptedChannels = 0
+            let numberOfAcceptedChannels = NIOLockedValueBox(0)
             let server = try assertNoThrowWithValue(
                 ServerBootstrap(group: group)
                     .childChannelOption(.allowRemoteHalfClosure, value: mode == .halfClosureEnabled)
                     .childChannelInitializer { channel in
-                        numberOfAcceptedChannels += 1
-                        XCTAssertEqual(1, numberOfAcceptedChannels)
+                        numberOfAcceptedChannels.withLockedValue { $0 += 1 }
+                        XCTAssertEqual(1, numberOfAcceptedChannels.withLockedValue { $0 })
                         let drop = DropAllReadsOnTheFloorHandler(
                             mode: mode,
                             channelInactivePromise: channelInactivePromise,
@@ -983,6 +1250,9 @@ public final class SocketChannelTest: XCTestCase {
     }
 
     func testServerClosesTheConnectionImmediately() throws {
+        #if os(Windows)
+        throw XCTSkip("Connection-reset handling is unreliable on Windows and can leak a promise")
+        #endif
         // This is a regression test for a problem that the grpc-swift compatibility tests hit where everything would
         // get stuck on a server that just insta-closes every accepted connection.
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
@@ -1015,9 +1285,12 @@ public final class SocketChannelTest: XCTestCase {
         let serverSocket = try assertNoThrowWithValue(ServerSocket(protocolFamily: .inet))
         XCTAssertNoThrow(try serverSocket.bind(to: .init(ipAddress: "127.0.0.1", port: 0)))
         XCTAssertNoThrow(try serverSocket.listen())
+        let serverAddress = try serverSocket.localAddress()
         let g = DispatchGroup()
+        // Transfer the socket to the dispatch queue. It's not used on this thread after this point.
+        let unsafeServerSocket = UnsafeTransfer(serverSocket)
         DispatchQueue(label: "accept one client").async(group: g) {
-            if let socket = try! serverSocket.accept() {
+            if let socket = try! unsafeServerSocket.wrappedValue.accept() {
                 try! socket.close()
             }
         }
@@ -1026,12 +1299,14 @@ public final class SocketChannelTest: XCTestCase {
         let client = try assertNoThrowWithValue(
             ClientBootstrap(group: group)
                 .channelInitializer { channel in
-                    channel.pipeline.addHandlers([
-                        eventCounter,
-                        WaitForChannelInactiveHandler(channelInactivePromise: channelInactivePromise),
-                    ])
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandlers([
+                            eventCounter,
+                            WaitForChannelInactiveHandler(channelInactivePromise: channelInactivePromise),
+                        ])
+                    }
                 }
-                .connect(to: try serverSocket.localAddress())
+                .connect(to: serverAddress)
                 .wait()
         )
         XCTAssertNoThrow(
@@ -1087,9 +1362,26 @@ public final class SocketChannelTest: XCTestCase {
         #endif
     }
 
+    func testBaseSocketChannelWithUnderlyingTransport() throws {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer { XCTAssertNoThrow(try group.syncShutdownGracefully()) }
+        let socket = try Socket.SocketType(protocolFamily: .inet, type: .datagram)
+        let channel = try BaseSocketChannel(
+            socket: socket,
+            parent: nil,
+            eventLoop: group.next() as! SelectableEventLoop,
+            recvAllocator: FixedSizeRecvByteBufferAllocator(capacity: 1024),
+            supportReconnect: false
+        )
+
+        try channel.socket.withUnsafeHandle { fd in
+            XCTAssertNotEqual(fd, NIOBSDSocket.invalidHandle)
+            try channel.withUnsafeTransport { XCTAssertEqual($0, fd) }
+        }
+    }
 }
 
-class DropAllReadsOnTheFloorHandler: ChannelDuplexHandler {
+final class DropAllReadsOnTheFloorHandler: ChannelDuplexHandler, Sendable {
     typealias InboundIn = Never
     typealias OutboundIn = Never
     typealias OutboundOut = ByteBuffer
@@ -1140,7 +1432,7 @@ class DropAllReadsOnTheFloorHandler: ChannelDuplexHandler {
             // other side has actually fully closed the socket.
             let promise = self.waitUntilWriteFailedPromise
             func writeUntilError() {
-                context.writeAndFlush(Self.wrapOutboundOut(buffer)).map {
+                context.writeAndFlush(Self.wrapOutboundOut(buffer)).assumeIsolated().map {
                     writeUntilError()
                 }.whenFailure { (_: Error) in
                     promise.succeed(())

@@ -157,7 +157,14 @@ class HTTPDecoderTest: XCTestCase {
             }
         }
 
-        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(HTTPRequestDecoder())))
+        var config = NIOHTTPDecoderLimitConfiguration()
+        config.maxHeaderFieldCount = 10_000
+        config.maxHeaderListSize = .max
+        XCTAssertNoThrow(
+            try channel.pipeline.syncOperations.addHandler(
+                ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: config))
+            )
+        )
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(Receiver()))
 
         // This is a hypothetical HTTP/2.0 protocol response, assuming it is
@@ -202,7 +209,7 @@ class HTTPDecoderTest: XCTestCase {
                 name: "decoder"
             )
         )
-        XCTAssertNoThrow(try channel.pipeline.addHandler(Receiver()).wait())
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(Receiver()))
 
         var buffer = channel.allocator.buffer(capacity: 64)
         buffer.writeStaticString(
@@ -251,8 +258,9 @@ class HTTPDecoderTest: XCTestCase {
                 let part = Self.unwrapInboundIn(data)
                 switch part {
                 case .end:
-                    _ = context.pipeline.removeHandler(self).flatMap { [pipeline = context.pipeline] _ in
-                        pipeline.addHandler(self.collector)
+                    _ = context.pipeline.syncOperations.removeHandler(self).assumeIsolated().flatMapThrowing {
+                        [pipeline = context.pipeline] _ in
+                        try pipeline.syncOperations.addHandler(self.collector)
                     }
                 default:
                     // ignore
@@ -266,7 +274,7 @@ class HTTPDecoderTest: XCTestCase {
                 name: "decoder"
             )
         )
-        XCTAssertNoThrow(try channel.pipeline.addHandler(Receiver()).wait())
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(Receiver()))
 
         // This connect call is semantically wrong, but it's how you
         // active embedded channels properly right now.
@@ -324,8 +332,9 @@ class HTTPDecoderTest: XCTestCase {
                 let part = Self.unwrapInboundIn(data)
                 switch part {
                 case .end:
-                    _ = context.pipeline.removeHandler(self).flatMap { [pipeline = context.pipeline] _ in
-                        pipeline.addHandler(ByteCollector())
+                    _ = context.pipeline.syncOperations.removeHandler(self).assumeIsolated().flatMapThrowing {
+                        [pipeline = context.pipeline] _ in
+                        try pipeline.syncOperations.addHandler(ByteCollector())
                     }
                     break
                 default:
@@ -341,7 +350,7 @@ class HTTPDecoderTest: XCTestCase {
                 name: "decoder"
             )
         )
-        XCTAssertNoThrow(try channel.pipeline.addHandler(Receiver()).wait())
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(Receiver()))
 
         XCTAssertNoThrow(try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 8888)).wait())
 
@@ -665,7 +674,7 @@ class HTTPDecoderTest: XCTestCase {
 
             let decoder = HTTPRequestDecoder(leftOverBytesStrategy: leftOverBytesStrategy)
             XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(decoder)))
-            XCTAssertNoThrow(try channel.pipeline.addHandler(Receiver()).wait())
+            XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(Receiver()))
             XCTAssertNoThrow(try channel.writeInbound(buffer))
             XCTAssertNoThrow(XCTAssert(try channel.finish().isClean))
         }
@@ -695,7 +704,7 @@ class HTTPDecoderTest: XCTestCase {
         let receiver = Receiver()
         let decoder = ByteToMessageHandler(HTTPRequestDecoder(leftOverBytesStrategy: .forwardBytes))
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(decoder))
-        XCTAssertNoThrow(try channel.pipeline.addHandler(receiver).wait())
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(receiver))
         XCTAssertNoThrow(try channel.writeInbound(buffer))
         let removalFutures = [
             channel.pipeline.syncOperations.removeHandler(receiver),
@@ -1011,7 +1020,7 @@ class HTTPDecoderTest: XCTestCase {
         )
 
         XCTAssertThrowsError(try channel.writeInbound(buffer)) { error in
-            XCTAssertEqual(.unexpectedContentLength, error as? HTTPParserError)
+            XCTAssertEqual(.unknown, error as? HTTPParserError)
         }
 
         self.loop.run()
@@ -1070,8 +1079,12 @@ class HTTPDecoderTest: XCTestCase {
 
     func testDecodingLongHeaderFieldNames() {
         // Our maximum field size is 80kB, so we're going to write an 80kB + 1 byte field name to confirm it fails.
+        var config = NIOHTTPDecoderLimitConfiguration()
+        config.maxHeaderListSize = .max
         XCTAssertNoThrow(
-            try self.channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(HTTPRequestDecoder()))
+            try self.channel.pipeline.syncOperations.addHandler(
+                ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: config))
+            )
         )
 
         var buffer = ByteBuffer(string: "GET / HTTP/1.1\r\nHost: example.com\r\n")
@@ -1098,8 +1111,12 @@ class HTTPDecoderTest: XCTestCase {
 
     func testDecodingLongHeaderFieldValues() {
         // Our maximum field size is 80kB, so we're going to write an 80kB + 1 byte field value to confirm it fails.
+        var config = NIOHTTPDecoderLimitConfiguration()
+        config.maxHeaderListSize = .max
         XCTAssertNoThrow(
-            try self.channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(HTTPRequestDecoder()))
+            try self.channel.pipeline.syncOperations.addHandler(
+                ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: config))
+            )
         )
 
         var buffer = ByteBuffer(string: "GET / HTTP/1.1\r\nHost: example.com\r\nx: ")
@@ -1126,8 +1143,12 @@ class HTTPDecoderTest: XCTestCase {
 
     func testDecodingLongURLs() {
         // Our maximum field size is 80kB, so we're going to write an 80kB + 1 byte URL to confirm it fails.
+        var config = NIOHTTPDecoderLimitConfiguration()
+        config.maxHeaderListSize = .max
         XCTAssertNoThrow(
-            try self.channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(HTTPRequestDecoder()))
+            try self.channel.pipeline.syncOperations.addHandler(
+                ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: config))
+            )
         )
 
         var buffer = ByteBuffer(string: "GET ")

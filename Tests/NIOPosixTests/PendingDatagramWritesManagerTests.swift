@@ -17,8 +17,14 @@ import CNIOLinux
 import NIOEmbedded
 import XCTest
 
-@testable import NIOCore
+@_spi(CustomByteBufferAllocator) @testable import NIOCore
 @testable import NIOPosix
+
+#if os(Windows)
+import CNIOWindows
+import WinSDK
+private typealias socklen_t = WinSDK.socklen_t
+#endif
 
 extension SocketAddress {
     fileprivate init(_ addr: UnsafePointer<sockaddr>) {
@@ -178,8 +184,8 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                             )
                             XCTAssertEqual(
                                 expected[multiState].map { $0.1 },
-                                ptrs.map { SocketAddress($0.msg_hdr.msg_name.assumingMemoryBound(to: sockaddr.self)) },
-                                "in vector write \(multiState) (overall \(everythingState)), \(expected[multiState].map { $0.1 }) addresses expected but \(ptrs.map { SocketAddress($0.msg_hdr.msg_name.assumingMemoryBound(to: sockaddr.self)) }) actual",
+                                ptrs.map { SocketAddress($0.msg_hdr.msg_name!.assumingMemoryBound(to: sockaddr.self)) },
+                                "in vector write \(multiState) (overall \(everythingState)), \(expected[multiState].map { $0.1 }) addresses expected but \(ptrs.map { SocketAddress($0.msg_hdr.msg_name!.assumingMemoryBound(to: sockaddr.self)) }) actual",
                                 file: (file),
                                 line: line
                             )
@@ -346,7 +352,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
 
             XCTAssertFalse(pwm.isEmpty)
             XCTAssertFalse(pwm.isFlushPending)
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
 
             result = try assertExpectedWritability(
                 pendingWritesManager: pwm,
@@ -356,7 +362,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [],
                 promiseStates: [[true, false]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(Int64(buffer.readableBytes), pwm.bufferedBytes)
 
             pwm.markFlushCheckpoint()
@@ -369,7 +375,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(0))],
                 promiseStates: [[true, true]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(Int64(buffer.readableBytes), pwm.bufferedBytes)
         }
     }
@@ -401,7 +407,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(2))],
                 promiseStates: [[true, true, false]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
 
             pwm.markFlushCheckpoint()
@@ -414,7 +420,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(0))],
                 promiseStates: [[true, true, true]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
         }
     }
@@ -474,7 +480,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(4))],
                 promiseStates: [[true, true, true, true]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
         }
     }
@@ -527,7 +533,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(12))],
                 promiseStates: [Array(repeating: true, count: ps.count - 1) + [true]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
         }
     }
@@ -570,10 +576,10 @@ class PendingDatagramWritesManagerTests: XCTestCase {
     func testPendingWritesNoMoreThanWritevLimitIsWritten() throws {
         let el = EmbeddedEventLoop()
         let alloc = ByteBufferAllocator(
-            hookedMalloc: { _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
-            hookedRealloc: { _, _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
-            hookedFree: { _ in },
-            hookedMemcpy: { _, _, _ in }
+            allocate: { _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
+            reallocate: { _, _, _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
+            deallocate: { _ in },
+            copy: { _, _, _ in }
         )
         // each buffer is half the writev limit
         let halfTheWriteVLimit = Socket.writevLimitBytes / 2
@@ -600,7 +606,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(2)), .success(.processed(1))],
                 promiseStates: [[true, true, false], [true, true, true]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
         }
     }
@@ -614,10 +620,10 @@ class PendingDatagramWritesManagerTests: XCTestCase {
         let el = EmbeddedEventLoop()
         let address = try SocketAddress(ipAddress: "127.0.0.1", port: 65535)
         let alloc = ByteBufferAllocator(
-            hookedMalloc: { _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
-            hookedRealloc: { _, _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
-            hookedFree: { _ in },
-            hookedMemcpy: { _, _, _ in }
+            allocate: { _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
+            reallocate: { _, _, _ in UnsafeMutableRawPointer(bitPattern: 0xdeadbee)! },
+            deallocate: { _ in },
+            copy: { _, _, _ in }
         )
 
         let biggerThanWriteV = Socket.writevLimitBytes + 23
@@ -653,7 +659,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 promiseStates: [[true, false, false], [true, true, false], [true, true, true]]
             )
 
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
 
             XCTAssertNoThrow(try ps[1].futureResult.wait())
@@ -693,7 +699,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(2))],
                 promiseStates: [[true, true, false]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
 
             pwm.markFlushCheckpoint()
@@ -706,7 +712,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(0))],
                 promiseStates: [[true, true, true]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
         }
     }
@@ -727,7 +733,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
             _ = pwm.add(envelope: AddressedEnvelope(remoteAddress: address, data: buffer), promise: ps[2])
             XCTAssertEqual(Int64(buffer.readableBytes * 3), pwm.bufferedBytes)
 
-            ps[0].futureResult.whenComplete { (_: Result<Void, Error>) in
+            ps[0].futureResult.assumeIsolated().whenComplete { (res: Result<Void, Error>) in
                 pwm.failAll(error: ChannelError.inputClosed, close: true)
             }
 
@@ -739,7 +745,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(1))],
                 promiseStates: [[true, true, true]]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.closed(nil)), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
             XCTAssertNoThrow(try ps[0].futureResult.wait())
             XCTAssertThrowsError(try ps[1].futureResult.wait())
@@ -784,7 +790,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(4))],
                 promiseStates: [Array(repeating: true, count: Socket.writevLimitIOVectors + 1)]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
         }
     }
@@ -845,7 +851,7 @@ class PendingDatagramWritesManagerTests: XCTestCase {
                 returns: [.success(.processed(1))],
                 promiseStates: [Array(repeating: true, count: 5)]
             )
-            XCTAssertEqual(.writtenCompletely, result.writeResult)
+            XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
             XCTAssertEqual(0, pwm.bufferedBytes)
         }
     }

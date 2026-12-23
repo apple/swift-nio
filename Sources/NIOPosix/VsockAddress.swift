@@ -12,19 +12,21 @@
 //
 //===----------------------------------------------------------------------===//
 
+#if !os(WASI)
+
 import NIOCore
 
 #if canImport(Darwin)
 import CNIODarwin
 #elseif os(Linux) || os(Android)
 #if canImport(Glibc)
-import Glibc
+@preconcurrency import Glibc
 #elseif canImport(Musl)
-import Musl
+@preconcurrency import Musl
 #endif
 import CNIOLinux
 #endif
-private let vsockUnimplemented = "VSOCK support is not implemented for this platform"
+let vsockUnimplemented = "VSOCK support is not implemented for this platform"
 
 // MARK: - Public API that's available on all platforms.
 
@@ -58,14 +60,17 @@ public struct VsockAddress: Hashable, Sendable {
     public struct ContextID: RawRepresentable, ExpressibleByIntegerLiteral, Hashable, Sendable {
         public var rawValue: UInt32
 
+        @inlinable
         public init(rawValue: UInt32) {
             self.rawValue = rawValue
         }
 
+        @inlinable
         public init(integerLiteral value: UInt32) {
             self.init(rawValue: value)
         }
 
+        @inlinable
         public init(_ value: Int) {
             self.init(rawValue: UInt32(bitPattern: Int32(truncatingIfNeeded: value)))
         }
@@ -77,17 +82,20 @@ public struct VsockAddress: Hashable, Sendable {
         /// On Darwin platforms, the man page states this can be used with `connect(2)` to mean "this host".
         ///
         /// This is equal to `VMADDR_CID_ANY (-1U)`.
-        public static let any: Self = Self(rawValue: UInt32(bitPattern: -1))
+        @inlinable
+        public static var any: Self { Self(rawValue: UInt32(bitPattern: -1)) }
 
         /// The address of the hypervisor.
         ///
         /// This is equal to `VMADDR_CID_HYPERVISOR (0)`.
-        public static let hypervisor: Self = Self(rawValue: 0)
+        @inlinable
+        public static var hypervisor: Self { Self(rawValue: 0) }
 
         /// The address of the host.
         ///
         /// This is equal to `VMADDR_CID_HOST (2)`.
-        public static let host: Self = Self(rawValue: 2)
+        @inlinable
+        public static var host: Self { Self(rawValue: 2) }
 
         /// The address for local communication (loopback).
         ///
@@ -103,7 +111,8 @@ public struct VsockAddress: Hashable, Sendable {
         /// other platforms.
         ///
         /// - SeeAlso: https://man7.org/linux/man-pages/man7/vsock.7.html
-        public static let local: Self = Self(rawValue: 1)
+        @inlinable
+        public static var local: Self { Self(rawValue: 1) }
 
     }
 
@@ -113,14 +122,17 @@ public struct VsockAddress: Hashable, Sendable {
     public struct Port: RawRepresentable, ExpressibleByIntegerLiteral, Hashable, Sendable {
         public var rawValue: UInt32
 
+        @inlinable
         public init(rawValue: UInt32) {
             self.rawValue = rawValue
         }
 
+        @inlinable
         public init(integerLiteral value: UInt32) {
             self.init(rawValue: value)
         }
 
+        @inlinable
         public init(_ value: Int) {
             self.init(rawValue: UInt32(bitPattern: Int32(truncatingIfNeeded: value)))
         }
@@ -128,7 +140,8 @@ public struct VsockAddress: Hashable, Sendable {
         /// Used to bind to any port number.
         ///
         /// This is equal to `VMADDR_PORT_ANY (-1U)`.
-        public static let any: Self = Self(rawValue: UInt32(bitPattern: -1))
+        @inlinable
+        public static var any: Self { Self(rawValue: UInt32(bitPattern: -1)) }
     }
 }
 
@@ -163,6 +176,40 @@ extension ChannelOptions.Types {
     /// This get-only option is used on channels backed by vsock sockets to get the local VSOCK context ID.
     public struct LocalVsockContextID: ChannelOption, Sendable {
         public typealias Value = VsockAddress.ContextID
+        public init() {}
+    }
+}
+
+extension ChannelOptions {
+    /// - seealso: `LocalVsockAddress`
+    public static var localVsockAddress: Types.LocalVsockAddress { .init() }
+}
+
+extension ChannelOption where Self == ChannelOptions.Types.LocalVsockAddress {
+    public static var localVsockAddress: Self { .init() }
+}
+
+extension ChannelOptions.Types {
+    /// This get-only option is used on channels backed by vsock sockets to get the local VSOCK address.
+    public struct LocalVsockAddress: ChannelOption, Sendable {
+        public typealias Value = VsockAddress
+        public init() {}
+    }
+}
+
+extension ChannelOptions {
+    /// - seealso: `RemoteVsockAddress`
+    public static var remoteVsockAddress: Types.RemoteVsockAddress { .init() }
+}
+
+extension ChannelOption where Self == ChannelOptions.Types.RemoteVsockAddress {
+    public static var remoteVsockAddress: Self { .init() }
+}
+
+extension ChannelOptions.Types {
+    /// This get-only option is used on connected channels backed by vsock sockets to get the remote peer's VSOCK address.
+    public struct RemoteVsockAddress: ChannelOption, Sendable {
+        public typealias Value = VsockAddress
         public init() {}
     }
 }
@@ -278,6 +325,41 @@ extension BaseSocket {
             try VsockAddress.ContextID.getLocalContextID(fd)
         }
     }
+
+    /// Reads the local address of a vsock socket.
+    func getLocalVsockAddress() throws -> VsockAddress {
+        try self.getVsockAddress(NIOBSDSocket.getsockname(socket:address:address_len:))
+    }
+
+    /// Reads the peer address of a connected vsock socket.
+    func getRemoteVsockAddress() throws -> VsockAddress {
+        try self.getVsockAddress(NIOBSDSocket.getpeername(socket:address:address_len:))
+    }
+
+    /// Reads a `sockaddr_vm` from `getName`, throwing `SocketAddressError/unsupported` if the
+    /// socket isn't a vsock socket.
+    private func getVsockAddress(
+        _ getName: (
+            NIOBSDSocket.Handle, UnsafeMutablePointer<sockaddr>, UnsafeMutablePointer<socklen_t>
+        ) throws -> Void
+    ) throws -> VsockAddress {
+        try self.withUnsafeHandle { fd in
+            var addr = sockaddr_storage()
+            try addr.withMutableSockAddr { addrPtr, size in
+                var len = socklen_t(size)
+                try getName(fd, addrPtr, &len)
+            }
+            guard addr.ss_family == sa_family_t(NIOBSDSocket.AddressFamily.vsock.rawValue) else {
+                throw SocketAddressError.unsupported
+            }
+            let vsockAddr: sockaddr_vm = addr.convert()
+            return VsockAddress(
+                cid: VsockAddress.ContextID(rawValue: vsockAddr.svm_cid),
+                port: VsockAddress.Port(rawValue: vsockAddr.svm_port)
+            )
+        }
+    }
 }
 
 #endif  // canImport(Darwin) || os(Linux) || os(Android)
+#endif  // !os(WASI)

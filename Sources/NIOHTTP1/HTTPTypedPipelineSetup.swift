@@ -11,14 +11,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 //===----------------------------------------------------------------------===//
-#if !canImport(Darwin) || swift(>=5.10)
 import NIOCore
 
 // MARK: - Server pipeline configuration
 
 /// Configuration for an upgradable HTTP pipeline.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-public struct NIOUpgradableHTTPServerPipelineConfiguration<UpgradeResult: Sendable> {
+public struct NIOUpgradableHTTPServerPipelineConfiguration<UpgradeResult: Sendable>: Sendable {
     /// Whether to provide assistance handling HTTP clients that pipeline
     /// their requests. Defaults to `true`. If `false`, users will need to handle clients that pipeline themselves.
     public var enablePipelining = true
@@ -33,6 +32,9 @@ public struct NIOUpgradableHTTPServerPipelineConfiguration<UpgradeResult: Sendab
 
     /// The configuration for the ``HTTPResponseEncoder``.
     public var encoderConfiguration = HTTPResponseEncoder.Configuration()
+
+    /// The configuration for the ``HTTPRequestDecoder``'s parsing limits.
+    public var decoderConfiguration = NIOHTTPDecoderLimitConfiguration()
 
     /// The configuration for the ``NIOTypedHTTPServerUpgradeHandler``.
     public var upgradeConfiguration: NIOTypedHTTPServerUpgradeConfiguration<UpgradeResult>
@@ -104,7 +106,15 @@ extension ChannelPipeline.SynchronousOperations {
         self.eventLoop.assertInEventLoop()
 
         let responseEncoder = HTTPResponseEncoder(configuration: configuration.encoderConfiguration)
-        let requestDecoder = ByteToMessageHandler(HTTPRequestDecoder(leftOverBytesStrategy: .forwardBytes))
+        // The encoder is outbound-only; the request decoder feeds it each decoded request's method
+        // so responses to HEAD/CONNECT are encoded without a body.
+        let requestDecoder = ByteToMessageHandler(
+            HTTPRequestDecoder(
+                leftOverBytesStrategy: .forwardBytes,
+                limitConfiguration: configuration.decoderConfiguration,
+                responseEncoder: responseEncoder
+            )
+        )
 
         var extraHTTPHandlers = [RemovableChannelHandler]()
         extraHTTPHandlers.reserveCapacity(4)
@@ -146,7 +156,7 @@ extension ChannelPipeline.SynchronousOperations {
 
 /// Configuration for an upgradable HTTP pipeline.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-public struct NIOUpgradableHTTPClientPipelineConfiguration<UpgradeResult: Sendable> {
+public struct NIOUpgradableHTTPClientPipelineConfiguration<UpgradeResult: Sendable>: Sendable {
     /// The strategy to use when dealing with leftover bytes after removing the ``HTTPDecoder`` from the pipeline.
     public var leftOverBytesStrategy = RemoveAfterUpgradeStrategy.dropBytes
 
@@ -156,6 +166,9 @@ public struct NIOUpgradableHTTPClientPipelineConfiguration<UpgradeResult: Sendab
 
     /// The configuration for the ``HTTPRequestEncoder``.
     public var encoderConfiguration = HTTPRequestEncoder.Configuration()
+
+    /// The configuration for the ``HTTPResponseDecoder``'s parsing limits.
+    public var decoderConfiguration = NIOHTTPDecoderLimitConfiguration()
 
     /// The configuration for the ``NIOTypedHTTPClientUpgradeHandler``.
     public var upgradeConfiguration: NIOTypedHTTPClientUpgradeConfiguration<UpgradeResult>
@@ -224,7 +237,10 @@ extension ChannelPipeline.SynchronousOperations {
 
         let requestEncoder = HTTPRequestEncoder(configuration: configuration.encoderConfiguration)
         let responseDecoder = ByteToMessageHandler(
-            HTTPResponseDecoder(leftOverBytesStrategy: configuration.leftOverBytesStrategy)
+            HTTPResponseDecoder(
+                leftOverBytesStrategy: configuration.leftOverBytesStrategy,
+                limitConfiguration: configuration.decoderConfiguration
+            )
         )
         var httpHandlers = [RemovableChannelHandler]()
         httpHandlers.reserveCapacity(3)
@@ -249,4 +265,3 @@ extension ChannelPipeline.SynchronousOperations {
         return upgrader.upgradeResultFuture
     }
 }
-#endif

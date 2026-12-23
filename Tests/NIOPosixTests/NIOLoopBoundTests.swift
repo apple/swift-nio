@@ -75,12 +75,99 @@ final class NIOLoopBoundTests: XCTestCase {
         )
     }
 
+    func testLoopBoundBoxCanBeInitialisedWithTakingValueOffLoopAndLaterSetToValue() {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer {
+            XCTAssertNoThrow(try group.syncShutdownGracefully())
+        }
+
+        let loop = group.any()
+
+        class NonSendableIntBox {
+            var value: Int
+
+            init(value: Int) {
+                self.value = value
+            }
+        }
+
+        let instance = NonSendableIntBox(value: 15)
+        let sendableBox = NIOLoopBoundBox.makeBoxSendingValue(instance, as: NonSendableIntBox.self, eventLoop: loop)
+        for _ in 0..<(100 - 15) {
+            loop.execute {
+                sendableBox.value.value += 1
+            }
+        }
+        XCTAssertEqual(
+            100,
+            try loop.submit {
+                sendableBox.value.value
+            }.wait()
+        )
+    }
+
+    func testLoopBoundCanBeInitialisedBySendingValueOffLoop() {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer {
+            XCTAssertNoThrow(try group.syncShutdownGracefully())
+        }
+
+        let loop = group.any()
+
+        final class NonSendableIntBox {
+            var value: Int
+
+            init(value: Int) {
+                self.value = value
+            }
+        }
+
+        // `NIOLoopBound(sending:eventLoop:)` does not require the caller to be on the
+        // `EventLoop`, unlike `NIOLoopBound(_:eventLoop:)`, so a non-`Sendable` value
+        // can be sent in from off the loop.
+        let loopBound = NIOLoopBound(sending: NonSendableIntBox(value: 100), eventLoop: loop)
+        XCTAssertEqual(
+            100,
+            try loop.submit {
+                loopBound.value.value
+            }.wait()
+        )
+    }
+
     func testInPlaceMutation() {
         var loopBound = NIOLoopBound(CoWValue(), eventLoop: loop)
         XCTAssertTrue(loopBound.value.mutateInPlace())
 
         let loopBoundBox = NIOLoopBoundBox(CoWValue(), eventLoop: loop)
         XCTAssertTrue(loopBoundBox.value.mutateInPlace())
+    }
+
+    func testWithValue() {
+        var expectedValue = 0
+        let loopBound = NIOLoopBoundBox(expectedValue, eventLoop: loop)
+        for value in 1...100 {
+            loopBound.withValue { boundValue in
+                XCTAssertEqual(boundValue, expectedValue)
+                boundValue = value
+                expectedValue = value
+            }
+        }
+        XCTAssertEqual(100, loopBound.value)
+    }
+
+    func testWithValueRethrows() {
+        struct TestError: Error {}
+
+        let loopBound = NIOLoopBoundBox(0, eventLoop: loop)
+        XCTAssertThrowsError(
+            try loopBound.withValue { boundValue in
+                XCTAssertEqual(0, boundValue)
+                boundValue = 10
+                throw TestError()
+            }
+        )
+
+        XCTAssertEqual(10, loopBound.value, "Ensure value is set even if we throw")
     }
 
     // MARK: - Helpers

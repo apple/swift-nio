@@ -12,6 +12,8 @@
 //
 //===----------------------------------------------------------------------===//
 
+#if !os(WASI)
+
 import NIOCore
 
 #if os(Windows)
@@ -89,6 +91,7 @@ import func WinSDK.TransmitFile
 import func WinSDK.WriteFile
 import func WinSDK.WSAGetLastError
 import func WinSDK.WSAIoctl
+import func WinSDK.WSASend
 
 import struct WinSDK.socklen_t
 import struct WinSDK.u_long
@@ -114,7 +117,7 @@ internal typealias msghdr = WSAMSG
 internal typealias in_addr = IN_ADDR
 internal typealias in_port_t = USHORT
 internal typealias sa_family_t = ADDRESS_FAMILY
-internal typealias sockaddr = SOCKADDR
+public typealias sockaddr = SOCKADDR
 internal typealias sockaddr_in = SOCKADDR_IN
 internal typealias sockaddr_in6 = SOCKADDR_IN6
 internal typealias sockaddr_un = SOCKADDR_UN
@@ -186,6 +189,46 @@ extension Shutdown {
 
 // MARK: _BSDSocketProtocol implementation
 extension NIOBSDSocket {
+    /// Runs a Winsock data-path call and converts its error reporting into an
+    /// `IOResult`, mirroring what the free function `syscall` in `System.swift`
+    /// does for errno on POSIX platforms. A `WSAEWOULDBLOCK` failure becomes
+    /// `.wouldBlock(0)` and any other failure throws an `IOError`.
+    ///
+    /// Unlike the POSIX variant there is no `EINTR` retry loop. `WSAEINTR` only
+    /// arises from the legacy `WSACancelBlockingCall`, which never applies to
+    /// the nonblocking sockets used here.
+    private static func winsockSyscall(
+        where function: String = #function,
+        _ body: () -> CInt
+    ) throws -> IOResult<Int> {
+        let result = body()
+        if result == SOCKET_ERROR {
+            let error = WSAGetLastError()
+            if error == WSAEWOULDBLOCK {
+                return .wouldBlock(0)
+            }
+            throw IOError(winsock: error, reason: function)
+        }
+        return .processed(Int(result))
+    }
+
+    /// Variant for Winsock calls that report the transferred count through a
+    /// `DWORD` out-parameter. The wrapper owns that slot, hands it to `body`,
+    /// and reads it only after the call succeeds. A failing call may leave any
+    /// value in the slot, and it is never read.
+    private static func winsockSyscall(
+        where function: String = #function,
+        _ body: (_ transferred: inout DWORD) -> CInt
+    ) throws -> IOResult<Int> {
+        var transferred: DWORD = 0
+        switch try Self.winsockSyscall(where: function, { body(&transferred) }) {
+        case .wouldBlock:
+            return .wouldBlock(0)
+        case .processed:
+            return .processed(Int(transferred))
+        }
+    }
+
     @inline(never)
     static func accept(
         socket s: NIOBSDSocket.Handle,
@@ -194,7 +237,11 @@ extension NIOBSDSocket {
     ) throws -> NIOBSDSocket.Handle? {
         let socket: NIOBSDSocket.Handle = WinSDK.accept(s, addr, addrlen)
         if socket == WinSDK.INVALID_SOCKET {
-            throw IOError(winsock: WSAGetLastError(), reason: "accept")
+            let lastError = WSAGetLastError()
+            if lastError == WSAEWOULDBLOCK {
+                return nil
+            }
+            throw IOError(winsock: lastError, reason: "accept")
         }
         return socket
     }
@@ -225,7 +272,7 @@ extension NIOBSDSocket {
     ) throws -> Bool {
         if WinSDK.connect(s, name, namelen) == SOCKET_ERROR {
             let iResult = WSAGetLastError()
-            if iResult == WSAEWOULDBLOCK { return true }
+            if iResult == WSAEWOULDBLOCK { return false }
             throw IOError(winsock: WSAGetLastError(), reason: "connect")
         }
         return true
@@ -285,11 +332,9 @@ extension NIOBSDSocket {
         buffer buf: UnsafeMutableRawPointer,
         length len: size_t
     ) throws -> IOResult<size_t> {
-        let iResult: CInt = CNIOWindows_recv(s, buf, CInt(len), 0)
-        if iResult == SOCKET_ERROR {
-            throw IOError(winsock: WSAGetLastError(), reason: "recv")
+        try Self.winsockSyscall {
+            CNIOWindows_recv(s, buf, CInt(len), 0)
         }
-        return .processed(size_t(iResult))
     }
 
     @inline(never)
@@ -325,12 +370,10 @@ extension NIOBSDSocket {
             )
         }
 
-        var dwNumberOfBytesRecvd: DWORD = 0
         // FIXME(compnerd) is the socket guaranteed to not be overlapped?
-        if WSARecvMsg(s, lpMsg, &dwNumberOfBytesRecvd, nil, nil) == SOCKET_ERROR {
-            throw IOError(winsock: WSAGetLastError(), reason: "recvmsg")
+        return try Self.winsockSyscall { transferred in
+            WSARecvMsg(s, lpMsg, &transferred, nil, nil)
         }
-        return .processed(size_t(dwNumberOfBytesRecvd))
     }
 
     @inline(never)
@@ -339,6 +382,29 @@ extension NIOBSDSocket {
         msgHdr lpMsg: UnsafePointer<msghdr>,
         flags dwFlags: CInt
     ) throws -> IOResult<size_t> {
+        let WSASendMsg = try Self.lookupWSASendMsg(socket: Handle)
+
+        let lpMsg: LPWSAMSG = UnsafeMutablePointer<WSAMSG>(mutating: lpMsg)
+        // FIXME(compnerd) is the socket guaranteed to not be overlapped?
+        return try Self.winsockSyscall { transferred in
+            WSASendMsg(
+                Handle,
+                lpMsg,
+                DWORD(dwFlags),
+                &transferred,
+                nil,
+                nil
+            )
+        }
+    }
+
+    /// Resolves the `WSASendMsg` extension function for the given socket.
+    ///
+    /// Winsock does not export `WSASendMsg` for direct linking, it has to be looked up per
+    /// socket through `WSAIoctl`.
+    private static func lookupWSASendMsg(
+        socket Handle: NIOBSDSocket.Handle
+    ) throws -> LPFN_WSASENDMSG {
         // TODO(compnerd) see comment above
         var InBuffer = WSAID_WSASENDMSG
         var pfnWSASendMsg: LPFN_WSASENDMSG?
@@ -363,21 +429,7 @@ extension NIOBSDSocket {
                 reason: "sendmsg"
             )
         }
-
-        let lpMsg: LPWSAMSG = UnsafeMutablePointer<WSAMSG>(mutating: lpMsg)
-        var NumberOfBytesSent: DWORD = 0
-        // FIXME(compnerd) is the socket guaranteed to not be overlapped?
-        if WSASendMsg(
-            Handle,
-            lpMsg,
-            DWORD(dwFlags),
-            &NumberOfBytesSent,
-            nil,
-            nil
-        ) == SOCKET_ERROR {
-            throw IOError(winsock: WSAGetLastError(), reason: "sendmsg")
-        }
-        return .processed(size_t(NumberOfBytesSent))
+        return WSASendMsg
     }
 
     @inline(never)
@@ -386,11 +438,20 @@ extension NIOBSDSocket {
         buffer buf: UnsafeRawPointer,
         length len: size_t
     ) throws -> IOResult<size_t> {
-        let iResult: CInt = CNIOWindows_send(s, buf, CInt(len), 0)
-        if iResult == SOCKET_ERROR {
-            throw IOError(winsock: WSAGetLastError(), reason: "send")
+        try Self.winsockSyscall {
+            CNIOWindows_send(s, buf, CInt(len), 0)
         }
-        return .processed(size_t(iResult))
+    }
+
+    @inline(never)
+    static func writev(
+        socket s: NIOBSDSocket.Handle,
+        iovecs: UnsafeBufferPointer<IOVector>
+    ) throws -> IOResult<Int> {
+        let ptr = UnsafeMutablePointer(mutating: iovecs.baseAddress)
+        return try Self.winsockSyscall { transferred in
+            WSASend(s, ptr, UInt32(iovecs.count), &transferred, 0, nil, nil)
+        }
     }
 
     @inline(never)
@@ -454,7 +515,41 @@ extension NIOBSDSocket {
     )
         throws -> IOResult<Int>
     {
-        .processed(Int(CNIOWindows_sendmmsg(socket, msgvec, vlen, flags)))
+        // Winsock has no `sendmmsg`, so send the messages one at a time, in the same way the
+        // Darwin shim does. The `WSASendMsg` extension function is resolved once for the whole
+        // batch rather than once per message.
+        guard vlen > 0 else {
+            return .processed(0)
+        }
+        let WSASendMsg = try Self.lookupWSASendMsg(socket: socket)
+
+        for i in 0..<Int(vlen) {
+            var dwNumberOfBytesSent: DWORD = 0
+            // FIXME(compnerd) is the socket guaranteed to not be overlapped?
+            let iResult = withUnsafeMutablePointer(to: &msgvec[i].msg_hdr) { lpMsg in
+                WSASendMsg(socket, lpMsg, DWORD(flags), &dwNumberOfBytesSent, nil, nil)
+            }
+
+            if iResult == SOCKET_ERROR {
+                let error = WSAGetLastError()
+                guard i > 0 else {
+                    // Nothing was sent at all. Report a blocking socket as such, which is what
+                    // the POSIX implementation's `syscall(blocking: true)` wrapper does, and
+                    // report anything else as an error.
+                    if error == WSAEWOULDBLOCK {
+                        return .wouldBlock(0)
+                    }
+                    throw IOError(winsock: error, reason: "sendmmsg")
+                }
+                // Earlier messages were sent successfully, so report a short send and leave the
+                // caller to retry the rest, as the Darwin shim does.
+                return .processed(i)
+            }
+
+            msgvec[i].msg_len = CUnsignedInt(dwNumberOfBytesSent)
+        }
+
+        return .processed(Int(vlen))
     }
 
     // NOTE: this should return a `ssize_t`, however, that is not a standard
@@ -701,4 +796,91 @@ extension NIOBSDSocket {
         throw ChannelError.operationUnsupported
     }
 }
+
+extension IOVector {
+    // An initializer thats maps `ByteBuffer`` derived pointers to WSABUF. This allows us to use the
+    // same initializer, that we use for iovecs on Windows.
+    init(iov_base: UnsafeMutableRawPointer!, iov_len: UInt32) {
+        self = WSABUF(
+            len: iov_len,
+            buf: iov_base.assumingMemoryBound(to: Int8.self)
+        )
+    }
+
+    var iov_len: UInt32 {
+        set {
+            self.len = newValue
+        }
+        get {
+            self.len
+        }
+    }
+
+    var iov_base: UnsafeMutableRawPointer {
+        set {
+            self.buf = newValue.assumingMemoryBound(to: Int8.self)
+        }
+        get {
+            UnsafeMutableRawPointer(self.buf)
+        }
+    }
+}
+
+extension WSAMSG {
+    var msg_name: UnsafeMutableRawPointer? {
+        set {
+            self.name = newValue?.assumingMemoryBound(to: sockaddr.self)
+        }
+        get {
+            UnsafeMutableRawPointer(self.name)
+        }
+    }
+
+    var msg_namelen: socklen_t {
+        set {
+            self.namelen = newValue
+        }
+        get {
+            self.namelen
+        }
+    }
+
+    var msg_iov: UnsafeMutablePointer<IOVector> {
+        set {
+            self.lpBuffers = newValue
+        }
+        get {
+            self.lpBuffers
+        }
+    }
+
+    var msg_iovlen: UInt32 {
+        set {
+            self.dwBufferCount = newValue
+        }
+        get {
+            self.dwBufferCount
+        }
+    }
+
+    var control_ptr: UnsafeMutableRawBufferPointer {
+        set {
+            self.Control.buf = newValue.baseAddress?.bindMemory(to: CHAR.self, capacity: newValue.count)
+            self.Control.len = numericCast(newValue.count)
+        }
+        get {
+            UnsafeMutableRawBufferPointer(start: self.Control.buf, count: Int(self.Control.len))
+        }
+    }
+
+    var msg_flags: Int {
+        set {
+            self.dwFlags = numericCast(newValue)
+        }
+        get {
+            Int(self.dwFlags)
+        }
+    }
+}
 #endif
+#endif  // !os(WASI)

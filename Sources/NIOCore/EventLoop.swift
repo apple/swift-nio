@@ -19,7 +19,7 @@ import Dispatch
 #endif
 
 #if canImport(WASILibc)
-import WASILibc
+@preconcurrency import WASILibc
 import CNIOWASI
 #endif
 
@@ -371,6 +371,11 @@ public protocol EventLoop: EventLoopGroup {
 
     /// Schedule a callback at a given time.
     ///
+    /// - Parameters:
+    ///   - deadline: The instant in time before which the task will not execute.
+    ///   - handler: The handler that defines the behavior of the callback when executed or canceled.
+    /// - Returns: A ``NIOScheduledCallback`` that can be used to cancel the scheduled callback.
+    ///
     /// - NOTE: Event loops that provide a custom scheduled callback implementation **must** also implement
     ///         `cancelScheduledCallback`. Failure to do so will result in a runtime error.
     @preconcurrency
@@ -381,6 +386,11 @@ public protocol EventLoop: EventLoopGroup {
     ) throws -> NIOScheduledCallback
 
     /// Schedule a callback after given time.
+    ///
+    /// - Parameters:
+    ///   - amount: The amount of time before which the task will not execute.
+    ///   - handler: The handler that defines the behavior of the callback when executed or canceled.
+    ///  - Returns: A ``NIOScheduledCallback`` that can be used to cancel the scheduled callback.
     ///
     /// - NOTE: Event loops that provide a custom scheduled callback implementation **must** also implement
     ///         `cancelScheduledCallback`. Failure to do so will result in a runtime error.
@@ -458,6 +468,40 @@ public protocol EventLoop: EventLoopGroup {
         in: TimeAmount,
         _ task: @escaping () throws -> T
     ) -> Scheduled<T>
+
+    /// Schedule a callback that is executed by this ``EventLoop`` at a given time, from a context where the caller
+    /// statically knows that the context is isolated.
+    ///
+    /// This is an optional performance hook. ``EventLoop`` implementers are not required to implement
+    /// this witness, but may choose to do so to enable better performance of the isolated EL views. If
+    /// they do so, ``EventLoop/Isolated/scheduleCallback(at:_:)`` will perform better.
+    ///
+    /// - Parameters:
+    ///   - at: The instant in time before which the task will not execute.
+    ///   - handler: The handler that defines the behavior of the callback when executed or canceled.
+    /// - Returns: A ``NIOScheduledCallback`` that can be used to cancel the scheduled callback.
+    @discardableResult
+    func _scheduleCallbackIsolatedUnsafeUnchecked(
+        at deadline: NIODeadline,
+        handler: some NIOScheduledCallbackHandler
+    ) throws -> NIOScheduledCallback
+
+    /// Schedule a callback that is executed by this ``EventLoop`` after a given time, from a context where the caller
+    /// statically knows that the context is isolated.
+    ///
+    /// This is an optional performance hook. ``EventLoop`` implementers are not required to implement
+    /// this witness, but may choose to do so to enable better performance of the isolated EL views. If
+    /// they do so, ``EventLoop/Isolated/scheduleCallback(in:_:)`` will perform better.
+    ///
+    /// - Parameters:
+    ///   - in: The amount of time before which the task will not execute.
+    ///   - handler: The handler that defines the behavior of the callback when executed or canceled.
+    /// - Returns: A ``NIOScheduledCallback`` that can be used to cancel the scheduled callback.
+    @discardableResult
+    func _scheduleCallbackIsolatedUnsafeUnchecked(
+        in amount: TimeAmount,
+        handler: some NIOScheduledCallbackHandler
+    ) throws -> NIOScheduledCallback
 }
 
 extension EventLoop {
@@ -532,6 +576,26 @@ extension EventLoop {
         return self.scheduleTask(in: delay) {
             try unsafeTransfer.wrappedValue()
         }
+    }
+
+    @inlinable
+    @discardableResult
+    public func _scheduleCallbackIsolatedUnsafeUnchecked(
+        at deadline: NIODeadline,
+        handler: some NIOScheduledCallbackHandler
+    ) throws -> NIOScheduledCallback {
+        let unsafeHandlerWrapper = LoopBoundScheduledCallbackHandlerWrapper(wrapping: handler, eventLoop: self)
+        return try self.scheduleCallback(at: deadline, handler: unsafeHandlerWrapper)
+    }
+
+    @inlinable
+    @discardableResult
+    public func _scheduleCallbackIsolatedUnsafeUnchecked(
+        in amount: TimeAmount,
+        handler: some NIOScheduledCallbackHandler
+    ) throws -> NIOScheduledCallback {
+        let unsafeHandlerWrapper = LoopBoundScheduledCallbackHandlerWrapper(wrapping: handler, eventLoop: self)
+        return try self.scheduleCallback(in: amount, handler: unsafeHandlerWrapper)
     }
 }
 
@@ -823,8 +887,11 @@ public struct NIODeadline: Equatable, Hashable, Sendable {
         .init(self._uptimeNanoseconds)
     }
 
-    public static let distantPast = NIODeadline(0)
-    public static let distantFuture = NIODeadline(.init(Int64.max))
+    @inlinable
+    public static var distantPast: NIODeadline { NIODeadline(0) }
+
+    @inlinable
+    public static var distantFuture: NIODeadline { NIODeadline(.init(Int64.max)) }
 
     @inlinable init(_ nanoseconds: Int64) {
         precondition(nanoseconds >= 0)
@@ -1098,12 +1165,28 @@ extension EventLoop {
     /// - Returns: a succeeded `EventLoopFuture`.
     @preconcurrency
     @inlinable
-    public func makeSucceededFuture<Success: Sendable>(_ value: Success) -> EventLoopFuture<Success> {
+    public func makeSucceededFuture<Success>(_ value: sending Success) -> EventLoopFuture<Success> {
         if Success.self == Void.self {
             // The as! will always succeed because we previously checked that Success.self == Void.self.
             return self.makeSucceededVoidFuture() as! EventLoopFuture<Success>
         } else {
             return EventLoopFuture<Success>(eventLoop: self, value: value)
+        }
+    }
+
+    /// Creates and returns a new isolated `EventLoopFuture` that is already marked as success. Notifications will be done using this `EventLoop.
+    ///
+    /// - Parameters:
+    ///   - value: the value that is used by the `EventLoopFuture.Isolated`.
+    /// - Returns: a succeeded `EventLoopFuture.Isolated`.
+    @inlinable
+    @available(*, noasync)
+    public func makeSucceededIsolatedFuture<Success>(_ value: Success) -> EventLoopFuture<Success>.Isolated {
+        if Success.self == Void.self {
+            // The as! will always succeed because we previously checked that Success.self == Void.self.
+            return self.makeSucceededVoidFuture().assumeIsolated() as! EventLoopFuture<Success>.Isolated
+        } else {
+            return EventLoopFuture.Isolated(_wrapped: EventLoopFuture(eventLoop: self, isolatedValue: value))
         }
     }
 
@@ -1114,7 +1197,7 @@ extension EventLoop {
     /// - Returns: A completed `EventLoopFuture`.
     @preconcurrency
     @inlinable
-    public func makeCompletedFuture<Success: Sendable>(_ result: Result<Success, Error>) -> EventLoopFuture<Success> {
+    public func makeCompletedFuture<Success>(_ result: sending Result<Success, Error>) -> EventLoopFuture<Success> {
         switch result {
         case .success(let value):
             return self.makeSucceededFuture(value)
@@ -1135,6 +1218,23 @@ extension EventLoop {
     ) -> EventLoopFuture<Success> {
         let trans = Result(catching: body)
         return self.makeCompletedFuture(trans)
+    }
+
+    /// Creates and returns a new `EventLoopFuture` that is marked as succeeded or failed with the value returned by `body`.
+    ///
+    /// - Parameters:
+    ///   - body: The function that is used to complete the `EventLoopFuture`
+    /// - Returns: A completed `EventLoopFuture`.
+    @inlinable
+    public func makeCompletedFutureSending<Success>(
+        withResultOf body: () throws -> sending Success
+    ) -> EventLoopFuture<Success> {
+        do {
+            let success = try body()
+            return self.makeCompletedFuture(.success(success))
+        } catch {
+            return self.makeCompletedFuture(.failure(error))
+        }
     }
 
     /// An `EventLoop` forms a singular `EventLoopGroup`, returning itself as the 'next' `EventLoop`.
@@ -1351,13 +1451,13 @@ extension EventLoop {
     /// Checks the necessary condition of currently running on the called `EventLoop` for making forward progress.
     @inlinable
     public func preconditionInEventLoop(file: StaticString = #fileID, line: UInt = #line) {
-        precondition(self.inEventLoop, file: file, line: line)
+        precondition(self.inEventLoop, "Not on the expected EventLoop", file: file, line: line)
     }
 
     /// Checks the necessary condition of currently _not_ running on the called `EventLoop` for making forward progress.
     @inlinable
     public func preconditionNotInEventLoop(file: StaticString = #fileID, line: UInt = #line) {
-        precondition(!self.inEventLoop, file: file, line: line)
+        precondition(!self.inEventLoop, "Unexpectedly on the EventLoop", file: file, line: line)
     }
 }
 

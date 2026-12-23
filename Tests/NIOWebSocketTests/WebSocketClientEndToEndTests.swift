@@ -12,6 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+import NIOConcurrencyHelpers
 import NIOEmbedded
 import NIOHTTP1
 import XCTest
@@ -54,17 +55,17 @@ extension ChannelPipeline {
 }
 
 private func setUpClientChannel(
-    clientHTTPHandler: RemovableChannelHandler,
-    clientUpgraders: [NIOHTTPClientProtocolUpgrader],
-    _ upgradeCompletionHandler: @escaping (ChannelHandlerContext) -> Void
+    clientHTTPHandler: RemovableChannelHandler & Sendable,
+    clientUpgraders: [NIOHTTPClientProtocolUpgrader & Sendable],
+    _ upgradeCompletionHandler: @escaping @Sendable (ChannelHandlerContext) -> Void
 ) throws -> EmbeddedChannel {
 
     let channel = EmbeddedChannel()
 
-    let config: NIOHTTPClientUpgradeConfiguration = (
+    let config: NIOHTTPClientUpgradeSendableConfiguration = (
         upgraders: clientUpgraders,
         completionHandler: { context in
-            channel.pipeline.removeHandler(clientHTTPHandler, promise: nil)
+            channel.pipeline.syncOperations.removeHandler(clientHTTPHandler, promise: nil)
             upgradeCompletionHandler(context)
         }
     )
@@ -80,7 +81,7 @@ private func setUpClientChannel(
 }
 
 // A HTTP handler that will send an initial request which can be augmented by the upgrade handler.
-private final class BasicHTTPHandler: ChannelInboundHandler, RemovableChannelHandler {
+private final class BasicHTTPHandler: ChannelInboundHandler, RemovableChannelHandler, Sendable {
     fileprivate typealias InboundIn = HTTPClientResponsePart
     fileprivate typealias OutboundOut = HTTPClientRequestPart
 
@@ -92,7 +93,7 @@ private final class BasicHTTPHandler: ChannelInboundHandler, RemovableChannelHan
 
 // A HTTP handler that will send a request and then fail if it receives a response or an error.
 // It can be used when there is a successful upgrade as the handler should be removed by the upgrader.
-private final class ExplodingHTTPHandler: ChannelInboundHandler, RemovableChannelHandler {
+private final class ExplodingHTTPHandler: ChannelInboundHandler, RemovableChannelHandler, Sendable {
     fileprivate typealias InboundIn = HTTPClientResponsePart
     fileprivate typealias OutboundOut = HTTPClientRequestPart
 
@@ -163,7 +164,7 @@ private func basicRequest(path: String = "/") -> String {
 class WebSocketClientEndToEndTests: XCTestCase {
     func testSimpleUpgradeSucceeds() throws {
 
-        var upgradeHandlerCallbackFired = false
+        let upgradeHandlerCallbackFired = NIOLockedValueBox(false)
         let requestKey = "OfS0wDaT5NoxF2gqm7Zj2YtetzM="
         let responseKey = "yKEqitDFPE81FyIhKTm+ojBqigk="
 
@@ -183,7 +184,7 @@ class WebSocketClientEndToEndTests: XCTestCase {
         ) { _ in
 
             // This is called before the upgrader gets called.
-            upgradeHandlerCallbackFired = true
+            upgradeHandlerCallbackFired.withLockedValue { $0 = true }
         }
 
         // Read the server request.
@@ -233,7 +234,7 @@ class WebSocketClientEndToEndTests: XCTestCase {
                 .assertContains(handlerType: WebSocketRecorderHandler.self)
         )
 
-        XCTAssert(upgradeHandlerCallbackFired)
+        XCTAssert(upgradeHandlerCallbackFired.withLockedValue { $0 })
 
         // Close the pipeline.
         XCTAssertNoThrow(try clientChannel.close().wait())
@@ -495,9 +496,39 @@ class WebSocketClientEndToEndTests: XCTestCase {
         XCTAssertNoThrow(!clientChannel.isActive)
         XCTAssertTrue(try clientChannel.finish(acceptAlreadyClosed: true).isClean)
     }
+
+    func testRejectUpgradeIfMissingConnectionUpgradeHeader() throws {
+        let basicUpgrader = NIOWebSocketClientUpgrader(
+            requestKey: "OfS0wDaT5NoxF2gqm7Zj2YtetzM=",
+            upgradePipelineHandler: { (channel: Channel, _: HTTPResponseHead) in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(WebSocketRecorderHandler())
+                }
+            }
+        )
+
+        // The process should kick-off independently by sending the upgrade request to the server.
+        let clientChannel = try setUpClientChannel(
+            clientHTTPHandler: BasicHTTPHandler(),
+            clientUpgraders: [basicUpgrader]
+        ) { _ in
+        }
+
+        // A valid Upgrade/Sec-WebSocket-Accept pair, but no `Connection` header at all.
+        let response =
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+            + "Sec-WebSocket-Accept:yKEqitDFPE81FyIhKTm+ojBqigk=\r\n\r\n"
+
+        XCTAssertThrowsError(try clientChannel.writeInbound(clientChannel.allocator.buffer(string: response))) {
+            error in
+            XCTAssertEqual(.responseProtocolNotFound, error as? NIOHTTPClientUpgradeError)
+        }
+
+        // Close the pipeline.
+        XCTAssertNoThrow(try clientChannel.close().wait())
+    }
 }
 
-#if !canImport(Darwin) || swift(>=5.10)
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 final class TypedWebSocketClientEndToEndTests: WebSocketClientEndToEndTests {
     func setUpClientChannel(
@@ -749,5 +780,38 @@ final class TypedWebSocketClientEndToEndTests: WebSocketClientEndToEndTests {
 
         return (clientChannel, handler)
     }
+
+    override func testRejectUpgradeIfMissingConnectionUpgradeHeader() throws {
+        let basicUpgrader = NIOTypedWebSocketClientUpgrader(
+            requestKey: "OfS0wDaT5NoxF2gqm7Zj2YtetzM=",
+            upgradePipelineHandler: { (channel: Channel, _: HTTPResponseHead) in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(WebSocketRecorderHandler())
+                }
+            }
+        )
+
+        // The process should kick-off independently by sending the upgrade request to the server.
+        let (clientChannel, upgradeResult) = try setUpClientChannel(
+            clientUpgraders: [basicUpgrader],
+            notUpgradingCompletionHandler: { $0.eventLoop.makeSucceededVoidFuture() }
+        )
+
+        // A valid Upgrade/Sec-WebSocket-Accept pair, but no `Connection` header at all.
+        let response =
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+            + "Sec-WebSocket-Accept:yKEqitDFPE81FyIhKTm+ojBqigk=\r\n\r\n"
+
+        XCTAssertThrowsError(try clientChannel.writeInbound(clientChannel.allocator.buffer(string: response))) {
+            error in
+            XCTAssertEqual(error as? NIOHTTPClientUpgradeError, NIOHTTPClientUpgradeError.responseProtocolNotFound)
+        }
+
+        // Close the pipeline.
+        XCTAssertNoThrow(try clientChannel.close().wait())
+
+        XCTAssertThrowsError(try upgradeResult.wait()) { error in
+            XCTAssertEqual(error as? NIOHTTPClientUpgradeError, NIOHTTPClientUpgradeError.responseProtocolNotFound)
+        }
+    }
 }
-#endif

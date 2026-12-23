@@ -1,4 +1,4 @@
-// swift-tools-version:5.9
+// swift-tools-version:6.2
 //===----------------------------------------------------------------------===//
 //
 // This source file is part of the SwiftNIO open source project
@@ -15,10 +15,6 @@
 
 import PackageDescription
 
-// Used only for environment variables, does not make its way
-// into the product code.
-import class Foundation.ProcessInfo
-
 let swiftAtomics: PackageDescription.Target.Dependency = .product(name: "Atomics", package: "swift-atomics")
 let swiftCollections: PackageDescription.Target.Dependency = .product(name: "DequeModule", package: "swift-collections")
 let swiftSystem: PackageDescription.Target.Dependency = .product(name: "SystemPackage", package: "swift-system")
@@ -27,23 +23,13 @@ let swiftSystem: PackageDescription.Target.Dependency = .product(name: "SystemPa
 // compatibility with previous NIO versions.
 let historicalNIOPosixDependencyRequired: [Platform] = [.macOS, .iOS, .tvOS, .watchOS, .linux, .android]
 
-let strictConcurrencyDevelopment = false
-
-let strictConcurrencySettings: [SwiftSetting] = {
-    var initialSettings: [SwiftSetting] = []
-    initialSettings.append(contentsOf: [
-        .enableUpcomingFeature("StrictConcurrency"),
-        .enableUpcomingFeature("InferSendableFromCaptures"),
-    ])
-
-    if strictConcurrencyDevelopment {
-        // -warnings-as-errors here is a workaround so that IDE-based development can
-        // get tripped up on -require-explicit-sendable.
-        initialSettings.append(.unsafeFlags(["-require-explicit-sendable", "-warnings-as-errors"]))
-    }
-
-    return initialSettings
-}()
+let swiftSettings: [SwiftSetting] = [
+    // The Language Steering Group has promised that they won't break the APIs that currently exist under
+    // this "experimental" feature flag without two subsequent releases. We assume they will respect that
+    // promise, so we enable this here. For more, see:
+    // https://forums.swift.org/t/experimental-support-for-lifetime-dependencies-in-swift-6-2-and-beyond/78638
+    .enableExperimentalFeature("Lifetimes")
+]
 
 // This doesn't work when cross-compiling: the privacy manifest will be included in the Bundle and
 // Foundation will be linked. This is, however, strictly better than unconditionally adding the
@@ -65,6 +51,7 @@ let package = Package(
         .library(name: "NIOTLS", targets: ["NIOTLS"]),
         .library(name: "NIOHTTP1", targets: ["NIOHTTP1"]),
         .library(name: "NIOConcurrencyHelpers", targets: ["NIOConcurrencyHelpers"]),
+        .library(name: "NIOFoundationEssentialsCompat", targets: ["NIOFoundationEssentialsCompat"]),
         .library(name: "NIOFoundationCompat", targets: ["NIOFoundationCompat"]),
         .library(name: "NIOWebSocket", targets: ["NIOWebSocket"]),
         .library(name: "NIOTestUtils", targets: ["NIOTestUtils"]),
@@ -79,6 +66,8 @@ let package = Package(
             dependencies: [
                 "NIOConcurrencyHelpers",
                 "_NIOBase64",
+                "CNIOOpenBSD",
+                "CNIOFreeBSD",
                 "CNIODarwin",
                 "CNIOLinux",
                 "CNIOWindows",
@@ -87,15 +76,18 @@ let package = Package(
                 swiftCollections,
                 swiftAtomics,
             ],
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "_NIODataStructures",
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "_NIOBase64",
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "NIOEmbedded",
@@ -106,22 +98,25 @@ let package = Package(
                 swiftAtomics,
                 swiftCollections,
             ],
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "NIOPosix",
             dependencies: [
+                "CNIOOpenBSD",
                 "CNIOLinux",
                 "CNIODarwin",
                 "CNIOWindows",
                 "NIOConcurrencyHelpers",
                 "NIOCore",
                 "_NIODataStructures",
+                "CNIOPosix",
                 swiftAtomics,
             ],
-            exclude: includePrivacyManifest ? [] : ["PrivacyInfo.xcprivacy"],
+            exclude: includePrivacyManifest ? ["CMakeLists.txt"] : ["CMakeLists.txt", "PrivacyInfo.xcprivacy"],
             resources: includePrivacyManifest ? [.copy("PrivacyInfo.xcprivacy")] : [],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "NIO",
@@ -130,7 +125,8 @@ let package = Package(
                 "NIOEmbedded",
                 "NIOPosix",
             ],
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "_NIOConcurrency",
@@ -138,30 +134,61 @@ let package = Package(
                 .target(name: "NIO", condition: .when(platforms: historicalNIOPosixDependencyRequired)),
                 "NIOCore",
             ],
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
+        ),
+        .target(
+            name: "NIOFoundationEssentialsCompat",
+            dependencies: [
+                "NIOCore"
+            ],
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "NIOFoundationCompat",
             dependencies: [
                 .target(name: "NIO", condition: .when(platforms: historicalNIOPosixDependencyRequired)),
-                "NIOCore",
+                "NIOFoundationEssentialsCompat",
             ],
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "CNIOAtomics",
             dependencies: [],
+            exclude: ["CMakeLists.txt"],
+            cSettings: [
+                .define("_GNU_SOURCE")
+            ]
+        ),
+        .target(
+            name: "CNIOPosix",
+            dependencies: [],
+            exclude: ["CMakeLists.txt"],
             cSettings: [
                 .define("_GNU_SOURCE")
             ]
         ),
         .target(
             name: "CNIOSHA1",
-            dependencies: []
+            dependencies: [],
+            exclude: ["CMakeLists.txt"]
+        ),
+        .target(
+            name: "CNIOOpenBSD",
+            dependencies: [],
+            exclude: ["CMakeLists.txt"]
+        ),
+        .target(
+            name: "CNIOFreeBSD",
+            dependencies: [],
+            exclude: ["CMakeLists.txt"]
         ),
         .target(
             name: "CNIOLinux",
             dependencies: [],
+            exclude: ["CMakeLists.txt"],
             cSettings: [
                 .define("_GNU_SOURCE")
             ]
@@ -169,24 +196,28 @@ let package = Package(
         .target(
             name: "CNIODarwin",
             dependencies: [],
+            exclude: ["CMakeLists.txt"],
             cSettings: [
                 .define("__APPLE_USE_RFC_3542")
             ]
         ),
         .target(
             name: "CNIOWindows",
-            dependencies: []
+            dependencies: [],
+            exclude: ["CMakeLists.txt"]
         ),
         .target(
             name: "CNIOWASI",
-            dependencies: []
+            dependencies: [],
+            exclude: ["CMakeLists.txt"]
         ),
         .target(
             name: "NIOConcurrencyHelpers",
             dependencies: [
                 "CNIOAtomics"
             ],
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "NIOHTTP1",
@@ -196,7 +227,9 @@ let package = Package(
                 "NIOConcurrencyHelpers",
                 "CNIOLLHTTP",
                 swiftCollections,
-            ]
+            ],
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "NIOWebSocket",
@@ -206,10 +239,13 @@ let package = Package(
                 "NIOHTTP1",
                 "CNIOSHA1",
                 "_NIOBase64",
-            ]
+            ],
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "CNIOLLHTTP",
+            exclude: ["CMakeLists.txt"],
             cSettings: [
                 .define("_GNU_SOURCE"),
                 .define("LLHTTP_STRICT_MODE"),
@@ -222,7 +258,8 @@ let package = Package(
                 "NIOCore",
                 swiftCollections,
             ],
-            swiftSettings: strictConcurrencySettings
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "NIOTestUtils",
@@ -232,8 +269,40 @@ let package = Package(
                 "NIOEmbedded",
                 "NIOHTTP1",
                 swiftAtomics,
+            ],
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
+        ),
+        .target(
+            name: "NIOFS",
+            dependencies: [
+                "NIOCore",
+                "NIOPosix",
+                "CNIOLinux",
+                "CNIODarwin",
+                "CNIOWindows",
+                swiftAtomics,
+                swiftCollections,
+                swiftSystem,
+            ],
+            path: "Sources/NIOFS",
+            exclude: includePrivacyManifest ? ["CMakeLists.txt"] : ["CMakeLists.txt", "PrivacyInfo.xcprivacy"],
+            resources: includePrivacyManifest ? [.copy("PrivacyInfo.xcprivacy")] : [],
+            swiftSettings: swiftSettings + [
+                .define("ENABLE_MOCKING", .when(configuration: .debug))
             ]
         ),
+        .target(
+            name: "NIOFSFoundationCompat",
+            dependencies: [
+                "NIOFS",
+                "NIOFoundationEssentialsCompat",
+            ],
+            path: "Sources/NIOFSFoundationCompat",
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
+        ),
+
         .target(
             name: "_NIOFileSystem",
             dependencies: [
@@ -241,33 +310,33 @@ let package = Package(
                 "NIOPosix",
                 "CNIOLinux",
                 "CNIODarwin",
+                "CNIOWindows",
                 swiftAtomics,
                 swiftCollections,
                 swiftSystem,
             ],
-            path: "Sources/NIOFileSystem",
-            exclude: includePrivacyManifest ? [] : ["PrivacyInfo.xcprivacy"],
+            path: "Sources/_NIOFileSystem",
+            exclude: includePrivacyManifest ? ["CMakeLists.txt"] : ["CMakeLists.txt", "PrivacyInfo.xcprivacy"],
             resources: includePrivacyManifest ? [.copy("PrivacyInfo.xcprivacy")] : [],
-            swiftSettings: strictConcurrencySettings + [
+            swiftSettings: swiftSettings + [
                 .define("ENABLE_MOCKING", .when(configuration: .debug))
             ]
-        ),
-        .target(
-            name: "NIOFileSystem",
-            dependencies: [
-                "_NIOFileSystem"
-            ],
-            path: "Sources/_NIOFileSystemExported",
-            swiftSettings: strictConcurrencySettings
         ),
         .target(
             name: "_NIOFileSystemFoundationCompat",
             dependencies: [
                 "_NIOFileSystem",
-                "NIOFoundationCompat",
+                "NIOFoundationEssentialsCompat",
             ],
-            path: "Sources/NIOFileSystemFoundationCompat",
-            swiftSettings: strictConcurrencySettings
+            path: "Sources/_NIOFileSystemFoundationCompat",
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
+        ),
+        .target(
+            name: "NIOFileSystem",
+            dependencies: ["_NIOFileSystem"],
+            exclude: ["CMakeLists.txt"],
+            swiftSettings: swiftSettings
         ),
 
         // MARK: - Examples
@@ -279,7 +348,7 @@ let package = Package(
                 "NIOCore",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOTCPEchoClient",
@@ -288,7 +357,7 @@ let package = Package(
                 "NIOCore",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOEchoServer",
@@ -298,7 +367,7 @@ let package = Package(
                 "NIOConcurrencyHelpers",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOEchoClient",
@@ -308,7 +377,7 @@ let package = Package(
                 "NIOConcurrencyHelpers",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOHTTP1Server",
@@ -318,7 +387,8 @@ let package = Package(
                 "NIOHTTP1",
                 "NIOConcurrencyHelpers",
             ],
-            exclude: ["README.md"]
+            exclude: ["README.md"],
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOHTTP1Client",
@@ -328,7 +398,8 @@ let package = Package(
                 "NIOHTTP1",
                 "NIOConcurrencyHelpers",
             ],
-            exclude: ["README.md"]
+            exclude: ["README.md"],
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOChatServer",
@@ -338,7 +409,7 @@ let package = Package(
                 "NIOConcurrencyHelpers",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOChatClient",
@@ -348,7 +419,7 @@ let package = Package(
                 "NIOConcurrencyHelpers",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOWebSocketServer",
@@ -358,7 +429,8 @@ let package = Package(
                 "NIOHTTP1",
                 "NIOWebSocket",
             ],
-            exclude: ["README.md"]
+            exclude: ["README.md"],
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOWebSocketClient",
@@ -368,7 +440,8 @@ let package = Package(
                 "NIOHTTP1",
                 "NIOWebSocket",
             ],
-            exclude: ["README.md"]
+            exclude: ["README.md"],
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOMulticastChat",
@@ -376,7 +449,7 @@ let package = Package(
                 "NIOPosix",
                 "NIOCore",
             ],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOUDPEchoServer",
@@ -385,7 +458,7 @@ let package = Package(
                 "NIOCore",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOUDPEchoClient",
@@ -394,7 +467,7 @@ let package = Package(
                 "NIOCore",
             ],
             exclude: ["README.md"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .executableTarget(
             name: "NIOAsyncAwaitDemo",
@@ -402,7 +475,8 @@ let package = Package(
                 "NIOPosix",
                 "NIOCore",
                 "NIOHTTP1",
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
 
         // MARK: - Tests
@@ -416,18 +490,9 @@ let package = Package(
                 "NIOHTTP1",
                 "NIOFoundationCompat",
                 "NIOWebSocket",
-            ]
-        ),
-        .executableTarget(
-            name: "NIOCrashTester",
-            dependencies: [
-                "NIOPosix",
-                "NIOCore",
-                "NIOEmbedded",
-                "NIOHTTP1",
-                "NIOWebSocket",
-                "NIOFoundationCompat",
-            ]
+                "CNIOWindows",
+            ],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOCoreTests",
@@ -436,9 +501,10 @@ let package = Package(
                 "NIOCore",
                 "NIOEmbedded",
                 "NIOFoundationCompat",
+                "NIOTestUtils",
                 swiftAtomics,
             ],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOEmbeddedTests",
@@ -447,7 +513,7 @@ let package = Package(
                 "NIOCore",
                 "NIOEmbedded",
             ],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOPosixTests",
@@ -458,10 +524,12 @@ let package = Package(
                 "NIOTestUtils",
                 "NIOConcurrencyHelpers",
                 "NIOEmbedded",
+                "CNIOOpenBSD",
                 "CNIOLinux",
                 "CNIODarwin",
                 "NIOTLS",
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOConcurrencyHelpersTests",
@@ -469,17 +537,17 @@ let package = Package(
                 "NIOConcurrencyHelpers",
                 "NIOCore",
             ],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIODataStructuresTests",
             dependencies: ["_NIODataStructures"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOBase64Tests",
             dependencies: ["_NIOBase64"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOHTTP1Tests",
@@ -490,7 +558,8 @@ let package = Package(
                 "NIOHTTP1",
                 "NIOFoundationCompat",
                 "NIOTestUtils",
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOTLSTests",
@@ -500,7 +569,8 @@ let package = Package(
                 "NIOTLS",
                 "NIOFoundationCompat",
                 "NIOTestUtils",
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOWebSocketTests",
@@ -508,7 +578,8 @@ let package = Package(
                 "NIOCore",
                 "NIOEmbedded",
                 "NIOWebSocket",
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOTestUtilsTests",
@@ -517,45 +588,47 @@ let package = Package(
                 "NIOCore",
                 "NIOEmbedded",
                 "NIOPosix",
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOFoundationCompatTests",
             dependencies: [
                 "NIOCore",
                 "NIOFoundationCompat",
+                "NIOPosix",
             ],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOTests",
             dependencies: ["NIO"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "NIOSingletonsTests",
             dependencies: ["NIOCore", "NIOPosix"],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
-            name: "NIOFileSystemTests",
+            name: "NIOFSTests",
             dependencies: [
                 "NIOCore",
-                "_NIOFileSystem",
+                "NIOFS",
                 swiftAtomics,
                 swiftCollections,
                 swiftSystem,
             ],
-            swiftSettings: strictConcurrencySettings + [
+            swiftSettings: swiftSettings + [
                 .define("ENABLE_MOCKING", .when(configuration: .debug))
             ]
         ),
         .testTarget(
-            name: "NIOFileSystemIntegrationTests",
+            name: "NIOFSIntegrationTests",
             dependencies: [
                 "NIOCore",
                 "NIOPosix",
-                "_NIOFileSystem",
+                "NIOFS",
                 "NIOFoundationCompat",
             ],
             exclude: [
@@ -564,15 +637,15 @@ let package = Package(
                 // the build.
                 "Test Data"
             ],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
         .testTarget(
-            name: "NIOFileSystemFoundationCompatTests",
+            name: "NIOFSFoundationCompatTests",
             dependencies: [
-                "_NIOFileSystem",
-                "_NIOFileSystemFoundationCompat",
+                "NIOFS",
+                "NIOFSFoundationCompat",
             ],
-            swiftSettings: strictConcurrencySettings
+            swiftSettings: swiftSettings
         ),
     ]
 )
@@ -593,11 +666,16 @@ if Context.environment["SWIFTCI_USE_LOCAL_DEPS"] == nil {
 
 // ---    STANDARD CROSS-REPO SETTINGS DO NOT EDIT   --- //
 for target in package.targets {
-    if target.type != .plugin {
+    switch target.type {
+    case .regular, .test, .executable:
         var settings = target.swiftSettings ?? []
         // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0444-member-import-visibility.md
         settings.append(.enableUpcomingFeature("MemberImportVisibility"))
         target.swiftSettings = settings
+    case .macro, .plugin, .system, .binary:
+        ()  // not applicable
+    @unknown default:
+        ()  // we don't know what to do here, do nothing
     }
 }
 // --- END: STANDARD CROSS-REPO SETTINGS DO NOT EDIT --- //

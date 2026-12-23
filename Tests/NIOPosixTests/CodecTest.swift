@@ -12,29 +12,31 @@
 //
 //===----------------------------------------------------------------------===//
 
+import NIOConcurrencyHelpers
 import NIOEmbedded
 import XCTest
 
-@testable import NIOCore
+@_spi(CustomByteBufferAllocator) @testable import NIOCore
 @testable import NIOPosix
 
-private var testDecoderIsNotQuadratic_mallocs = 0
-private var testDecoderIsNotQuadratic_reallocs = 0
+private let testDecoderIsNotQuadratic_mallocs = NIOLockedValueBox(0)
+private let testDecoderIsNotQuadratic_reallocs = NIOLockedValueBox(0)
 private func testDecoderIsNotQuadratic_freeHook(_ ptr: UnsafeMutableRawPointer) {
     free(ptr)
 }
 
 private func testDecoderIsNotQuadratic_mallocHook(_ size: Int) -> UnsafeMutableRawPointer? {
-    testDecoderIsNotQuadratic_mallocs += 1
+    testDecoderIsNotQuadratic_mallocs.withLockedValue { $0 += 1 }
     return malloc(size)
 }
 
 private func testDecoderIsNotQuadratic_reallocHook(
     _ ptr: UnsafeMutableRawPointer?,
-    _ count: Int
+    _ oldSize: Int,
+    _ newSize: Int
 ) -> UnsafeMutableRawPointer? {
-    testDecoderIsNotQuadratic_reallocs += 1
-    return realloc(ptr, count)
+    testDecoderIsNotQuadratic_reallocs.withLockedValue { $0 += 1 }
+    return realloc(ptr, newSize)
 }
 
 private func testDecoderIsNotQuadratic_memcpyHook(_ dst: UnsafeMutableRawPointer, _ src: UnsafeRawPointer, _ count: Int)
@@ -56,7 +58,7 @@ private final class ChannelInactivePromiser: ChannelInboundHandler {
     }
 }
 
-public final class ByteToMessageDecoderTest: XCTestCase {
+final class ByteToMessageDecoderTest: XCTestCase {
     private final class ByteToInt32Decoder: ByteToMessageDecoder {
         typealias InboundIn = ByteBuffer
         typealias InboundOut = Int32
@@ -168,8 +170,8 @@ public final class ByteToMessageDecoderTest: XCTestCase {
             XCTAssertNoThrow(try channel.finish())
         }
         let inactivePromiser = ChannelInactivePromiser(channel: channel)
-        _ = try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(ByteToInt32Decoder()))
-        _ = try channel.pipeline.addHandler(inactivePromiser).wait()
+        try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(ByteToInt32Decoder()))
+        try channel.pipeline.syncOperations.addHandler(inactivePromiser)
 
         var buffer = channel.allocator.buffer(capacity: 32)
         buffer.writeInteger(Int32(1))
@@ -188,15 +190,15 @@ public final class ByteToMessageDecoderTest: XCTestCase {
             XCTAssertNoThrow(try channel.finish())
         }
 
-        XCTAssertEqual(testDecoderIsNotQuadratic_mallocs, 0)
-        XCTAssertEqual(testDecoderIsNotQuadratic_reallocs, 0)
+        XCTAssertEqual(testDecoderIsNotQuadratic_mallocs.withLockedValue { $0 }, 0)
+        XCTAssertEqual(testDecoderIsNotQuadratic_reallocs.withLockedValue { $0 }, 0)
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(ForeverDecoder())))
 
         let dummyAllocator = ByteBufferAllocator(
-            hookedMalloc: testDecoderIsNotQuadratic_mallocHook,
-            hookedRealloc: testDecoderIsNotQuadratic_reallocHook,
-            hookedFree: testDecoderIsNotQuadratic_freeHook,
-            hookedMemcpy: testDecoderIsNotQuadratic_memcpyHook
+            allocate: testDecoderIsNotQuadratic_mallocHook,
+            reallocate: testDecoderIsNotQuadratic_reallocHook,
+            deallocate: testDecoderIsNotQuadratic_freeHook,
+            copy: testDecoderIsNotQuadratic_memcpyHook
         )
         channel.allocator = dummyAllocator
         var inputBuffer = dummyAllocator.buffer(capacity: 8)
@@ -208,8 +210,8 @@ public final class ByteToMessageDecoderTest: XCTestCase {
 
         // We get one extra malloc the first time around the loop, when we have aliased the buffer. From then on it's
         // all reallocs of the underlying buffer.
-        XCTAssertEqual(testDecoderIsNotQuadratic_mallocs, 2)
-        XCTAssertEqual(testDecoderIsNotQuadratic_reallocs, 3)
+        XCTAssertEqual(testDecoderIsNotQuadratic_mallocs.withLockedValue { $0 }, 2)
+        XCTAssertEqual(testDecoderIsNotQuadratic_reallocs.withLockedValue { $0 }, 3)
     }
 
     func testMemoryIsReclaimedIfMostIsConsumed() {
@@ -907,7 +909,9 @@ public final class ByteToMessageDecoderTest: XCTestCase {
             }
         }
         let channel = EmbeddedChannel(handler: ByteToMessageHandler(Take16BytesThenCloseAndPassOnDecoder()))
-        XCTAssertNoThrow(try channel.pipeline.addHandler(DoNotForwardChannelInactiveHandler(), position: .first).wait())
+        XCTAssertNoThrow(
+            try channel.pipeline.syncOperations.addHandler(DoNotForwardChannelInactiveHandler(), position: .first)
+        )
         var buffer = channel.allocator.buffer(capacity: 16)
         buffer.writeStaticString("0123456789abcdefQWER")
         XCTAssertNoThrow(try channel.writeInbound(buffer))
@@ -982,8 +986,8 @@ public final class ByteToMessageDecoderTest: XCTestCase {
         buffer.writeStaticString("012345678")
         XCTAssertNoThrow(try channel.writeInbound(buffer))
         channel.embeddedEventLoop.run()
-        XCTAssertEqual(1, handler.decoder?.callsToDecode)
-        XCTAssertEqual(2, handler.decoder?.callsToDecodeLast)
+        XCTAssertEqual(1, handler._decoder?.callsToDecode)
+        XCTAssertEqual(2, handler._decoder?.callsToDecodeLast)
         for expected in ["0", "1234#1", "5678#2"] {
             func workaroundSR9815() {
                 XCTAssertNoThrow(XCTAssertEqual(expected, try channel.readInbound()))
@@ -1283,7 +1287,10 @@ public final class ByteToMessageDecoderTest: XCTestCase {
         let decoder = Decoder()
         let channel = EmbeddedChannel(handler: ByteToMessageHandler(decoder))
         XCTAssertNoThrow(
-            try channel.pipeline.addHandler(CheckStateOfDecoderHandler(decoder: decoder), position: .first).wait()
+            try channel.pipeline.syncOperations.addHandler(
+                CheckStateOfDecoderHandler(decoder: decoder),
+                position: .first
+            )
         )
         XCTAssertNoThrow(try channel.connect(to: SocketAddress(ipAddress: "1.2.3.4", port: 5678)).wait())
         var buffer = channel.allocator.buffer(capacity: 3)
@@ -1318,6 +1325,49 @@ public final class ByteToMessageDecoderTest: XCTestCase {
         XCTAssertNoThrow(XCTAssertEqual("after @ 6", try channel.readOutbound()))
         XCTAssertNoThrow(XCTAssertNil(try channel.readOutbound()))
         XCTAssertNoThrow(XCTAssertTrue(try channel.finish().isClean))
+    }
+
+    func testWriteObservingByteToMessageDecoderWithConditionalConformance() {
+        let decoder = ConditionallyWriteObservingDecoder<String>()
+        self.assertObservesReentrantWrites(decoder, handler: ByteToMessageHandler(decoder))
+    }
+
+    func testWriteObservingByteToMessageDecoderConstructedGenerically() {
+        // Constructing the handler where `Decoder`'s write observing conformance isn't statically known means
+        // `ByteToMessageHandler`'s unconstrained initialiser runs. The writes must still be observed.
+        func makeHandler<Decoder: ByteToMessageDecoder>(_ decoder: Decoder) -> ByteToMessageHandler<Decoder> {
+            ByteToMessageHandler(decoder)
+        }
+
+        let decoder = ConditionallyWriteObservingDecoder<String>()
+        self.assertObservesReentrantWrites(decoder, handler: makeHandler(decoder))
+    }
+
+    private func assertObservesReentrantWrites(
+        _ decoder: ConditionallyWriteObservingDecoder<String>,
+        handler: ByteToMessageHandler<ConditionallyWriteObservingDecoder<String>>,
+        line: UInt = #line
+    ) {
+        let channel = EmbeddedChannel(handler: handler)
+        XCTAssertNoThrow(try channel.connect(to: SocketAddress(ipAddress: "1.2.3.4", port: 5678)).wait(), line: line)
+
+        // A non-re-entrant write: delivered straight to the decoder.
+        XCTAssertNoThrow(try channel.writeOutbound("direct"), line: line)
+
+        var buffer = channel.allocator.buffer(capacity: 2)
+        buffer.writeStaticString("ab")
+        // Each decoded byte writes re-entrantly, so both of those writes get queued and must still be observed.
+        XCTAssertNoThrow(try channel.writeInbound(buffer), line: line)
+
+        XCTAssertEqual(["direct", "reentrant-1", "reentrant-2"], decoder.allObservedWrites, line: line)
+        XCTAssertNoThrow(XCTAssertEqual("a", try channel.readInbound(), line: line), line: line)
+        XCTAssertNoThrow(XCTAssertEqual("b", try channel.readInbound(), line: line), line: line)
+        XCTAssertNoThrow(XCTAssertNil(try channel.readInbound(), line: line), line: line)
+        XCTAssertNoThrow(XCTAssertEqual("direct", try channel.readOutbound(), line: line), line: line)
+        XCTAssertNoThrow(XCTAssertEqual("reentrant-1", try channel.readOutbound(), line: line), line: line)
+        XCTAssertNoThrow(XCTAssertEqual("reentrant-2", try channel.readOutbound(), line: line), line: line)
+        XCTAssertNoThrow(XCTAssertNil(try channel.readOutbound(), line: line), line: line)
+        XCTAssertNoThrow(XCTAssertTrue(try channel.finish().isClean), line: line)
     }
 
     func testDecodeMethodsNoLongerCalledIfErrorInDecode() {
@@ -1620,7 +1670,7 @@ public final class ByteToMessageDecoderTest: XCTestCase {
         let decoder = Decoder()
         let checker = CheckThingsAreOkayHandler()
         let channel = EmbeddedChannel(handler: ByteToMessageHandler(decoder))
-        XCTAssertNoThrow(try channel.pipeline.addHandler(checker).wait())
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(checker))
         XCTAssertNoThrow(try channel.connect(to: SocketAddress(ipAddress: "1.2.3.4", port: 5678)).wait())
         channel.pipeline.fireUserInboundEventTriggered(ChannelEvent.inputClosed)
         XCTAssertEqual(1, decoder.decodeLastCalls)
@@ -1865,8 +1915,7 @@ public final class ByteToMessageDecoderTest: XCTestCase {
     }
 }
 
-public final class MessageToByteEncoderTest: XCTestCase {
-
+final class MessageToByteEncoderTest: XCTestCase {
     private struct Int32ToByteEncoder: MessageToByteEncoder {
         typealias OutboundIn = Int32
 
@@ -1955,6 +2004,45 @@ public final class MessageToByteEncoderTest: XCTestCase {
 
 }
 
+/// A decoder which - like `HTTPDecoder` - conforms to `ByteToMessageDecoder` unconditionally but to
+/// `WriteObservingByteToMessageDecoder` only *conditionally*.
+///
+/// This shape is load bearing: there is only one `ByteToMessageDecoder` witness table shared by every generic
+/// instantiation, so any mechanism which delivers queued writes through a `ByteToMessageDecoder` protocol requirement
+/// can only ever bind that requirement to the non-observing default and would silently drop re-entrantly queued
+/// writes.
+private final class ConditionallyWriteObservingDecoder<Marker>: ByteToMessageDecoder {
+    typealias InboundOut = String
+
+    var allObservedWrites: [String] = []
+    private var decodeRun = 0
+
+    func decode(context: ChannelHandlerContext, buffer: inout ByteBuffer) throws -> DecodingState {
+        guard let string = buffer.readString(length: 1) else {
+            return .needMoreData
+        }
+        self.decodeRun += 1
+        context.fireChannelRead(Self.wrapInboundOut(string))
+        // Write re-entrantly, i.e. whilst the decoder is on the stack. This forces `ByteToMessageHandler` to queue
+        // the write and deliver it once we return.
+        XCTAssertNoThrow(try (context.channel as! EmbeddedChannel).writeOutbound("reentrant-\(self.decodeRun)"))
+        return .continue
+    }
+
+    func decodeLast(context: ChannelHandlerContext, buffer: inout ByteBuffer, seenEOF: Bool) throws -> DecodingState {
+        while case .continue = try self.decode(context: context, buffer: &buffer) {}
+        return .needMoreData
+    }
+}
+
+extension ConditionallyWriteObservingDecoder: WriteObservingByteToMessageDecoder where Marker == String {
+    typealias OutboundIn = String
+
+    func write(data: String) {
+        self.allObservedWrites.append(data)
+    }
+}
+
 private class PairOfBytesDecoder: ByteToMessageDecoder {
     typealias InboundOut = ByteBuffer
 
@@ -1982,7 +2070,7 @@ private class PairOfBytesDecoder: ByteToMessageDecoder {
     }
 }
 
-public final class MessageToByteHandlerTest: XCTestCase {
+final class MessageToByteHandlerTest: XCTestCase {
     private struct ThrowingMessageToByteEncoder: MessageToByteEncoder {
         private struct HandlerError: Error {}
 

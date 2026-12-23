@@ -20,6 +20,8 @@
 #include <WinSock2.h>
 #include <time.h>
 #include <stdint.h>
+#include <basetsd.h>
+#include <errno.h>
 
 #define NIO(name) CNIOWindows_ ## name
 
@@ -60,38 +62,36 @@ typedef struct {
 
 static inline __attribute__((__always_inline__)) int
 NIO(getsockopt)(SOCKET s, int level, int optname, void *optval, int *optlen) {
-  return getsockopt(s, level, optname, optval, optlen);
+  return getsockopt(s, level, optname, (char *)optval, optlen);
 }
 
 static inline __attribute__((__always_inline__)) int
 NIO(recv)(SOCKET s, void *buf, int len, int flags) {
-  return recv(s, buf, len, flags);
+  return recv(s, (char *)buf, len, flags);
 }
 
 static inline __attribute__((__always_inline__)) int
 NIO(recvfrom)(SOCKET s, void *buf, int len, int flags, SOCKADDR *from,
               int *fromlen) {
-  return recvfrom(s, buf, len, flags, from, fromlen);
+  return recvfrom(s, (char *)buf, len, flags, from, fromlen);
 }
 
 static inline __attribute__((__always_inline__)) int
 NIO(send)(SOCKET s, const void *buf, int len, int flags) {
-  return send(s, buf, len, flags);
+  return send(s, (const char *)buf, len, flags);
 }
 
 static inline __attribute__((__always_inline__)) int
 NIO(setsockopt)(SOCKET s, int level, int optname, const void *optval,
                 int optlen) {
-  return setsockopt(s, level, optname, optval, optlen);
+  return setsockopt(s, level, optname, (const char *)optval, optlen);
 }
 
 static inline __attribute__((__always_inline__)) int
 NIO(sendto)(SOCKET s, const void *buf, int len, int flags, const SOCKADDR *to,
             int tolen) {
-  return sendto(s, buf, len, flags, to, tolen);
+  return sendto(s, (const char *)buf, len, flags, to, tolen);
 }
-
-int NIO(sendmmsg)(SOCKET s, NIO(mmsghdr) *msgvec, unsigned int vlen, int flags);
 
 int NIO(recvmmsg)(SOCKET s, NIO(mmsghdr) *msgvec, unsigned int vlen, int flags,
                   struct timespec *timeout);
@@ -105,6 +105,22 @@ WSACMSGHDR *NIO(CMSG_NXTHDR)(const WSAMSG *, LPWSACMSGHDR);
 
 size_t NIO(CMSG_LEN)(size_t);
 size_t NIO(CMSG_SPACE)(size_t);
+
+// Reads `errno`. Windows spells the errno type `errno_t` (a typedef for `int`)
+// and exposes it only through the `_get_errno`/`_set_errno` accessors, since
+// `errno` itself is a macro. Wrap those here so Swift can read/write it.
+errno_t NIO(errno)(void);
+
+// Sets `errno`; see `CNIOWindows_errno`.
+void NIO(set_errno)(errno_t value);
+
+DWORD NIO(FormatGetLastError)(DWORD errorCode, LPSTR errorMsg);
+
+// Disables buffering on the process's standard output stream. `stdout` is a
+// macro on the Windows CRT (currently `__acrt_iob_func(1)`) that Swift cannot
+// reference directly; wrapping it here lets the C compiler expand the macro, so
+// we remain correct if its definition ever changes.
+void NIO(setStdoutUnbuffered)(void);
 
 #undef NIO
 

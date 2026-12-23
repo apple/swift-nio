@@ -18,6 +18,18 @@ import NIOPosix
 import NIOTestUtils
 import XCTest
 
+#if os(Windows)
+import WinSDK
+
+// Windows has no `usleep`; approximate it with `Sleep`, which takes whole
+// milliseconds. The coarse precision is fine for these test poll loops.
+@discardableResult
+func usleep(_ microseconds: UInt32) -> CInt {
+    Sleep(microseconds / 1000)
+    return 0
+}
+#endif
+
 typealias SendableRequestPart = HTTPPart<HTTPRequestHead, ByteBuffer>
 
 extension HTTPClientRequestPart {
@@ -79,15 +91,12 @@ class NIOHTTP1TestServerTest: XCTestCase {
         let bootstrap = ClientBootstrap(group: self.group)
             .channelOption(.socketOption(.so_reuseaddr), value: 1)
             .channelInitializer { channel in
-                channel.pipeline.addHTTPClientHandlers(
-                    position: .first,
-                    leftOverBytesStrategy: .fireError
-                ).flatMap {
-                    channel.pipeline.addHandler(AggregateBodyHandler())
-                }.flatMap {
-                    channel.pipeline.addHandler(TestHTTPHandler(responsePromise: responsePromise))
-                }.flatMap {
-                    channel.pipeline.addHandler(TransformerHandler())
+                channel.eventLoop.makeCompletedFuture {
+                    let sync = channel.pipeline.syncOperations
+                    try sync.addHTTPClientHandlers(position: .first, leftOverBytesStrategy: .fireError)
+                    try sync.addHandler(AggregateBodyHandler())
+                    try sync.addHandler(TestHTTPHandler(responsePromise: responsePromise))
+                    try sync.addHandler(TransformerHandler())
                 }
             }
         return bootstrap.connect(host: "127.0.0.1", port: serverPort)
@@ -460,6 +469,113 @@ class NIOHTTP1TestServerTest: XCTestCase {
         XCTAssertNoThrow(try testServer.stop())
         XCTAssertNotNil(channel)
         XCTAssertNoThrow(try channel.closeFuture.wait())
+    }
+
+    func testCloseChannelWhileItIsWaiting() throws {
+        let testServer = NIOHTTP1TestServer(group: self.group, aggregateBody: false)
+        let firstResponsePromise = self.group.next().makePromise(of: String.self)
+        let firstChannel = try self.connect(serverPort: testServer.serverPort, responsePromise: firstResponsePromise)
+            .wait()
+
+        // Send a request head and wait for it to be sent, and received at the test server so we know the connection is well underway.
+        let requestHead = HTTPRequestHead(version: .http1_1, method: .POST, uri: "/uri")
+        firstChannel.writeAndFlush(SendableRequestPart.head(requestHead), promise: nil)
+        XCTAssertNoThrow(
+            try testServer.receiveHeadAndVerify { head in
+                XCTAssertEqual(head.uri, "/uri")
+            }
+        )
+
+        // Create a second channel now.
+        let secondResponsePromise = self.group.next().makePromise(of: String.self)
+        let secondChannel = try self.connect(serverPort: testServer.serverPort, responsePromise: secondResponsePromise)
+            .wait()
+
+        // To burn a little time and convince ourselves that things are going fairly well, we can send a body payload on the first channel
+        // and confirm it comes through.
+        firstChannel.writeAndFlush(
+            SendableRequestPart.body(ByteBuffer(string: "ping")),
+            promise: nil
+        )
+        XCTAssertNoThrow(
+            try testServer.receiveBodyAndVerify { buffer in
+                XCTAssertEqual(String(buffer: buffer), "ping")
+            }
+        )
+
+        // Now, close the second channel.
+        try secondChannel.close().wait()
+
+        // Now we can complete the transaction.
+        firstChannel.writeAndFlush(SendableRequestPart.end(nil), promise: nil)
+        XCTAssertNoThrow(
+            try testServer.receiveEndAndVerify { trailers in
+                XCTAssertNil(trailers)
+            }
+        )
+        XCTAssertNoThrow(try testServer.writeOutbound(.head(.init(version: .http1_1, status: .ok))))
+        XCTAssertNoThrow(try testServer.writeOutbound(.end(nil)))
+
+        // The promise for the second should error.
+        XCTAssertThrowsError(try secondResponsePromise.futureResult.wait())
+    }
+
+    func testResponsePartsAreNotWrittenToTheNextConnection() throws {
+        #if canImport(Darwin)
+        // This race needs the server to notice the client's close while a response is still in
+        // progress. `HTTPServerPipelineHandler` doesn't read during a response, and on Darwin NIO
+        // only learns about a remote close while reading (`isEarlyEOFDeliveryWorkingOnThisOS` in
+        // NIOPosix is `false`), so the server can't move on to the next connection before the
+        // response ends.
+        throw XCTSkip("Needs early EOF delivery, which NIO disables on Darwin")
+        #else
+        let testServer = NIOHTTP1TestServer(group: self.group)
+        defer {
+            XCTAssertNoThrow(try testServer.stop())
+        }
+
+        let response1Promise = self.group.next().makePromise(of: String.self)
+        let channel1 = try self.connect(serverPort: testServer.serverPort, responsePromise: response1Promise).wait()
+        let response2Promise = self.group.next().makePromise(of: String.self)
+        // `channel2` is accepted but waits until the server is done with `channel1`.
+        let channel2 = try self.connect(serverPort: testServer.serverPort, responsePromise: response2Promise).wait()
+
+        self.sendRequest(channel: channel1, uri: "/request1", message: "Request #1")
+        XCTAssertNoThrow(try testServer.readInbound().assertHead(expectedURI: "/request1"))
+        XCTAssertNoThrow(try testServer.readInbound().assertBody(expectedMessage: "Request #1"))
+        XCTAssertNoThrow(try testServer.readInbound().assertEnd())
+
+        // A `content-length` response is complete once its body has arrived, so the client closes
+        // the connection without waiting for the server to write the `.end`.
+        let response1Buffer = self.allocator.buffer(string: "Response #1")
+        let response1Head = HTTPResponseHead(
+            version: .http1_1,
+            status: .ok,
+            headers: ["content-length": "\(response1Buffer.readableBytes)"]
+        )
+        XCTAssertNoThrow(try testServer.writeOutbound(.head(response1Head)))
+        XCTAssertNoThrow(try testServer.writeOutbound(.body(.byteBuffer(response1Buffer))))
+        XCTAssertNoThrow(XCTAssertEqual("Response #1", try response1Promise.futureResult.wait()))
+        XCTAssertNoThrow(try channel1.closeFuture.wait())
+
+        // Once the server has read the request from `channel2`, `channel2` is the connection being served.
+        self.sendRequest(channel: channel2, uri: "/request2", message: "Request #2")
+        XCTAssertNoThrow(try testServer.readInbound().assertHead(expectedURI: "/request2"))
+        XCTAssertNoThrow(try testServer.readInbound().assertBody(expectedMessage: "Request #2"))
+        XCTAssertNoThrow(try testServer.readInbound().assertEnd())
+
+        // The first response's `.end` belongs to the closed `channel1`, not to `channel2`.
+        XCTAssertThrowsError(try testServer.writeOutbound(.end(nil))) { error in
+            XCTAssertEqual(error as? ChannelError, .ioOnClosedChannel)
+        }
+
+        // `channel2` still gets its own response, intact.
+        let response2Buffer = self.allocator.buffer(string: "Response #2")
+        XCTAssertNoThrow(try testServer.writeOutbound(.head(.init(version: .http1_1, status: .ok))))
+        XCTAssertNoThrow(try testServer.writeOutbound(.body(.byteBuffer(response2Buffer))))
+        XCTAssertNoThrow(try testServer.writeOutbound(.end(nil)))
+        XCTAssertNoThrow(XCTAssertEqual("Response #2", try response2Promise.futureResult.wait()))
+        #endif
     }
 }
 

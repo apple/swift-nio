@@ -2,7 +2,7 @@
 //
 // This source file is part of the SwiftNIO open source project
 //
-// Copyright (c) 2017-2018 Apple Inc. and the SwiftNIO project authors
+// Copyright (c) 2017-2026 Apple Inc. and the SwiftNIO project authors
 // Licensed under Apache License v2.0
 //
 // See LICENSE.txt for license information
@@ -18,13 +18,13 @@ import Darwin
 import ucrt
 import WinSDK
 #elseif canImport(Glibc)
-import Glibc
+@preconcurrency import Glibc
 #elseif canImport(Musl)
-import Musl
+@preconcurrency import Musl
 #elseif canImport(Bionic)
-import Bionic
+@preconcurrency import Bionic
 #elseif canImport(WASILibc)
-import WASILibc
+@preconcurrency import WASILibc
 #if canImport(wasi_pthread)
 import wasi_pthread
 #endif
@@ -43,7 +43,10 @@ public final class Lock {
     #if os(Windows)
     fileprivate let mutex: UnsafeMutablePointer<SRWLOCK> =
         UnsafeMutablePointer.allocate(capacity: 1)
-    #else
+    #elseif os(FreeBSD) || os(OpenBSD)
+    fileprivate let mutex: UnsafeMutablePointer<pthread_mutex_t?> =
+        UnsafeMutablePointer.allocate(capacity: 1)
+    #elseif _runtime(_multithreaded)
     fileprivate let mutex: UnsafeMutablePointer<pthread_mutex_t> =
         UnsafeMutablePointer.allocate(capacity: 1)
     #endif
@@ -52,26 +55,41 @@ public final class Lock {
     public init() {
         #if os(Windows)
         InitializeSRWLock(self.mutex)
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
+        #if os(FreeBSD) || os(OpenBSD)
+        var attr = pthread_mutexattr_t(bitPattern: 0)
+        #else
         var attr = pthread_mutexattr_t()
-        pthread_mutexattr_init(&attr)
+        #endif
+        var err = pthread_mutexattr_init(&attr)
+        precondition(err == 0, "\(#function) failed in pthread_mutexattr_init with error \(err)")
         debugOnly {
+            #if os(FreeBSD) || os(OpenBSD)
+            pthread_mutexattr_settype(&attr, .init(PTHREAD_MUTEX_ERRORCHECK.rawValue))
+            #else
             pthread_mutexattr_settype(&attr, .init(PTHREAD_MUTEX_ERRORCHECK))
+            #endif
         }
 
-        let err = pthread_mutex_init(self.mutex, &attr)
+        err = pthread_mutex_init(self.mutex, &attr)
         precondition(err == 0, "\(#function) failed in pthread_mutex with error \(err)")
+        // `pthread_mutexattr_t` only lives during init; destroy here instead of deinit.
+        let attrDestroyErr = pthread_mutexattr_destroy(&attr)
+        precondition(
+            attrDestroyErr == 0,
+            "\(#function) failed in pthread_mutexattr_destroy with error \(attrDestroyErr)"
+        )
         #endif
     }
 
     deinit {
         #if os(Windows)
-        // SRWLOCK does not need to be free'd
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        mutex.deallocate()
+        #elseif _runtime(_multithreaded)
         let err = pthread_mutex_destroy(self.mutex)
         precondition(err == 0, "\(#function) failed in pthread_mutex with error \(err)")
-        #endif
         mutex.deallocate()
+        #endif
     }
 
     /// Acquire the lock.
@@ -81,7 +99,7 @@ public final class Lock {
     public func lock() {
         #if os(Windows)
         AcquireSRWLockExclusive(self.mutex)
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
         let err = pthread_mutex_lock(self.mutex)
         precondition(err == 0, "\(#function) failed in pthread_mutex with error \(err)")
         #endif
@@ -94,7 +112,7 @@ public final class Lock {
     public func unlock() {
         #if os(Windows)
         ReleaseSRWLockExclusive(self.mutex)
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
         let err = pthread_mutex_unlock(self.mutex)
         precondition(err == 0, "\(#function) failed in pthread_mutex with error \(err)")
         #endif
@@ -134,7 +152,10 @@ public final class ConditionLock<T: Equatable> {
     #if os(Windows)
     private let cond: UnsafeMutablePointer<CONDITION_VARIABLE> =
         UnsafeMutablePointer.allocate(capacity: 1)
-    #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+    #elseif os(FreeBSD) || os(OpenBSD)
+    private let cond: UnsafeMutablePointer<pthread_cond_t?> =
+        UnsafeMutablePointer.allocate(capacity: 1)
+    #elseif _runtime(_multithreaded)
     private let cond: UnsafeMutablePointer<pthread_cond_t> =
         UnsafeMutablePointer.allocate(capacity: 1)
     #endif
@@ -147,7 +168,7 @@ public final class ConditionLock<T: Equatable> {
         self.mutex = NIOLock()
         #if os(Windows)
         InitializeConditionVariable(self.cond)
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
         let err = pthread_cond_init(self.cond, nil)
         precondition(err == 0, "\(#function) failed in pthread_cond with error \(err)")
         #endif
@@ -156,7 +177,7 @@ public final class ConditionLock<T: Equatable> {
     deinit {
         #if os(Windows)
         // condition variables do not need to be explicitly destroyed
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
         let err = pthread_cond_destroy(self.cond)
         precondition(err == 0, "\(#function) failed in pthread_cond with error \(err)")
         self.cond.deallocate()
@@ -200,7 +221,7 @@ public final class ConditionLock<T: Equatable> {
                 #if os(Windows)
                 let result = SleepConditionVariableSRW(self.cond, mutex, INFINITE, 0)
                 precondition(result, "\(#function) failed in SleepConditionVariableSRW with error \(GetLastError())")
-                #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+                #elseif _runtime(_multithreaded)
                 let err = pthread_cond_wait(self.cond, mutex)
                 precondition(err == 0, "\(#function) failed in pthread_cond with error \(err)")
                 #endif
@@ -243,7 +264,7 @@ public final class ConditionLock<T: Equatable> {
             // NOTE: this may be a spurious wakeup, adjust the timeout accordingly
             dwMilliseconds = dwMilliseconds - (timeGetTime() - dwWaitStart)
         }
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
         let nsecPerSec: Int64 = 1_000_000_000
         self.lock()
         // the timeout as a (seconds, nano seconds) pair
@@ -253,11 +274,7 @@ public final class ConditionLock<T: Equatable> {
         gettimeofday(&curTime, nil)
 
         let allNSecs: Int64 = timeoutNS + Int64(curTime.tv_usec) * 1000
-        #if canImport(wasi_pthread)
-        let tvSec = curTime.tv_sec + (allNSecs / nsecPerSec)
-        #else
-        let tvSec = curTime.tv_sec + Int((allNSecs / nsecPerSec))
-        #endif
+        let tvSec = curTime.tv_sec + time_t((allNSecs / nsecPerSec))
 
         var timeoutAbs = timespec(
             tv_sec: tvSec,
@@ -295,7 +312,7 @@ public final class ConditionLock<T: Equatable> {
         self.unlock()
         #if os(Windows)
         WakeAllConditionVariable(self.cond)
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
         let err = pthread_cond_broadcast(self.cond)
         precondition(err == 0, "\(#function) failed in pthread_cond with error \(err)")
         #endif

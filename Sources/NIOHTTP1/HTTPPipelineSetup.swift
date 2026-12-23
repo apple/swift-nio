@@ -22,6 +22,10 @@ public typealias NIOHTTPClientUpgradeConfiguration = (
     upgraders: [NIOHTTPClientProtocolUpgrader], completionHandler: @Sendable (ChannelHandlerContext) -> Void
 )
 
+public typealias NIOHTTPClientUpgradeSendableConfiguration = (
+    upgraders: [NIOHTTPClientProtocolUpgrader & Sendable], completionHandler: @Sendable (ChannelHandlerContext) -> Void
+)
+
 /// Configuration required to configure a HTTP server pipeline for upgrade.
 ///
 /// See the documentation for `HTTPServerUpgradeHandler` for details on these
@@ -31,6 +35,10 @@ public typealias HTTPUpgradeConfiguration = NIOHTTPServerUpgradeConfiguration
 
 public typealias NIOHTTPServerUpgradeConfiguration = (
     upgraders: [HTTPServerProtocolUpgrader], completionHandler: @Sendable (ChannelHandlerContext) -> Void
+)
+
+public typealias NIOHTTPServerUpgradeSendableConfiguration = (
+    upgraders: [HTTPServerProtocolUpgrader & Sendable], completionHandler: @Sendable (ChannelHandlerContext) -> Void
 )
 
 extension ChannelPipeline {
@@ -67,44 +75,14 @@ extension ChannelPipeline {
     public func addHTTPClientHandlers(
         position: Position = .last,
         leftOverBytesStrategy: RemoveAfterUpgradeStrategy = .dropBytes,
-        withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration?
+        withClientUpgrade upgrade: NIOHTTPClientUpgradeSendableConfiguration?
     ) -> EventLoopFuture<Void> {
-        self._addHTTPClientHandlers(
+        self.addHTTPClientHandlers(
             position: position,
             leftOverBytesStrategy: leftOverBytesStrategy,
+            enableOutboundHeaderValidation: true,
             withClientUpgrade: upgrade
         )
-    }
-
-    private func _addHTTPClientHandlers(
-        position: Position = .last,
-        leftOverBytesStrategy: RemoveAfterUpgradeStrategy = .dropBytes,
-        withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration?
-    ) -> EventLoopFuture<Void> {
-        let future: EventLoopFuture<Void>
-
-        if self.eventLoop.inEventLoop {
-            let syncPosition = ChannelPipeline.SynchronousOperations.Position(position)
-            let result = Result<Void, Error> {
-                try self.syncOperations.addHTTPClientHandlers(
-                    position: syncPosition,
-                    leftOverBytesStrategy: leftOverBytesStrategy,
-                    withClientUpgrade: upgrade
-                )
-            }
-            future = self.eventLoop.makeCompletedFuture(result)
-        } else {
-            future = self.eventLoop.submit {
-                let syncPosition = ChannelPipeline.SynchronousOperations.Position(position)
-                try self.syncOperations.addHTTPClientHandlers(
-                    position: syncPosition,
-                    leftOverBytesStrategy: leftOverBytesStrategy,
-                    withClientUpgrade: upgrade
-                )
-            }
-        }
-
-        return future
     }
 
     /// Configure a `ChannelPipeline` for use as a HTTP client.
@@ -120,38 +98,21 @@ extension ChannelPipeline {
     ///         the upgrade completion handler. See the documentation on ``NIOHTTPClientUpgradeHandler``
     ///         for more details.
     /// - Returns: An `EventLoopFuture` that will fire when the pipeline is configured.
+    @preconcurrency
     public func addHTTPClientHandlers(
         position: Position = .last,
         leftOverBytesStrategy: RemoveAfterUpgradeStrategy = .dropBytes,
         enableOutboundHeaderValidation: Bool = true,
-        withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration? = nil
+        withClientUpgrade upgrade: NIOHTTPClientUpgradeSendableConfiguration? = nil
     ) -> EventLoopFuture<Void> {
-        let future: EventLoopFuture<Void>
-
-        if self.eventLoop.inEventLoop {
-            let syncPosition = ChannelPipeline.SynchronousOperations.Position(position)
-            let result = Result<Void, Error> {
-                try self.syncOperations.addHTTPClientHandlers(
-                    position: syncPosition,
-                    leftOverBytesStrategy: leftOverBytesStrategy,
-                    enableOutboundHeaderValidation: enableOutboundHeaderValidation,
-                    withClientUpgrade: upgrade
-                )
-            }
-            future = self.eventLoop.makeCompletedFuture(result)
-        } else {
-            future = self.eventLoop.submit {
-                let syncPosition = ChannelPipeline.SynchronousOperations.Position(position)
-                try self.syncOperations.addHTTPClientHandlers(
-                    position: syncPosition,
-                    leftOverBytesStrategy: leftOverBytesStrategy,
-                    enableOutboundHeaderValidation: enableOutboundHeaderValidation,
-                    withClientUpgrade: upgrade
-                )
-            }
-        }
-
-        return future
+        self.addHTTPClientHandlers(
+            position: position,
+            leftOverBytesStrategy: leftOverBytesStrategy,
+            enableOutboundHeaderValidation: enableOutboundHeaderValidation,
+            encoderConfiguration: .init(),
+            decoderLimitConfiguration: .init(),
+            withClientUpgrade: upgrade
+        )
     }
 
     /// Configure a `ChannelPipeline` for use as a HTTP client.
@@ -168,12 +129,47 @@ extension ChannelPipeline {
     ///         the upgrade completion handler. See the documentation on ``NIOHTTPClientUpgradeHandler``
     ///         for more details.
     /// - Returns: An `EventLoopFuture` that will fire when the pipeline is configured.
+    @preconcurrency
     public func addHTTPClientHandlers(
         position: Position = .last,
         leftOverBytesStrategy: RemoveAfterUpgradeStrategy = .dropBytes,
         enableOutboundHeaderValidation: Bool = true,
         encoderConfiguration: HTTPRequestEncoder.Configuration = .init(),
-        withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration? = nil
+        withClientUpgrade upgrade: NIOHTTPClientUpgradeSendableConfiguration? = nil
+    ) -> EventLoopFuture<Void> {
+        self.addHTTPClientHandlers(
+            position: position,
+            leftOverBytesStrategy: leftOverBytesStrategy,
+            enableOutboundHeaderValidation: enableOutboundHeaderValidation,
+            encoderConfiguration: encoderConfiguration,
+            decoderLimitConfiguration: .init(),
+            withClientUpgrade: upgrade
+        )
+    }
+
+    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    ///
+    /// - Parameters:
+    ///   - position: The position in the `ChannelPipeline` where to add the HTTP client handlers. Defaults to `.last`.
+    ///   - leftOverBytesStrategy: The strategy to use when dealing with leftover bytes after removing the `HTTPDecoder`
+    ///         from the pipeline.
+    ///   - enableOutboundHeaderValidation: Whether the pipeline should confirm that outbound headers are well-formed.
+    ///         Defaults to `true`.
+    ///   - encoderConfiguration: The configuration for the ``HTTPRequestEncoder``.
+    ///   - decoderLimitConfiguration: The limit configuration for the ``HTTPDecoder``.
+    ///   - upgrade: Add a ``NIOHTTPClientUpgradeHandler`` to the pipeline, configured for
+    ///         HTTP upgrade. Should be a tuple of an array of ``NIOHTTPClientUpgradeHandler`` and
+    ///         the upgrade completion handler. See the documentation on ``NIOHTTPClientUpgradeHandler``
+    ///         for more details.
+    /// - Returns: An `EventLoopFuture` that will fire when the pipeline is configured.
+    @preconcurrency
+    public func addHTTPClientHandlers(
+        position: Position = .last,
+        leftOverBytesStrategy: RemoveAfterUpgradeStrategy = .dropBytes,
+        enableOutboundHeaderValidation: Bool = true,
+        encoderConfiguration: HTTPRequestEncoder.Configuration = .init(),
+        decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration = .init(),
+        withClientUpgrade upgrade: NIOHTTPClientUpgradeSendableConfiguration? = nil
     ) -> EventLoopFuture<Void> {
         let future: EventLoopFuture<Void>
 
@@ -185,6 +181,7 @@ extension ChannelPipeline {
                     leftOverBytesStrategy: leftOverBytesStrategy,
                     enableOutboundHeaderValidation: enableOutboundHeaderValidation,
                     encoderConfiguration: encoderConfiguration,
+                    decoderLimitConfiguration: decoderLimitConfiguration,
                     withClientUpgrade: upgrade
                 )
             }
@@ -197,6 +194,7 @@ extension ChannelPipeline {
                     leftOverBytesStrategy: leftOverBytesStrategy,
                     enableOutboundHeaderValidation: enableOutboundHeaderValidation,
                     encoderConfiguration: encoderConfiguration,
+                    decoderLimitConfiguration: decoderLimitConfiguration,
                     withClientUpgrade: upgrade
                 )
             }
@@ -234,7 +232,7 @@ extension ChannelPipeline {
     public func configureHTTPServerPipeline(
         position: ChannelPipeline.Position = .last,
         withPipeliningAssistance pipelining: Bool = true,
-        withServerUpgrade upgrade: NIOHTTPServerUpgradeConfiguration? = nil,
+        withServerUpgrade upgrade: NIOHTTPServerUpgradeSendableConfiguration? = nil,
         withErrorHandling errorHandling: Bool = true
     ) -> EventLoopFuture<Void> {
         self._configureHTTPServerPipeline(
@@ -274,10 +272,11 @@ extension ChannelPipeline {
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
     /// - Returns: An `EventLoopFuture` that will fire when the pipeline is configured.
+    @preconcurrency
     public func configureHTTPServerPipeline(
         position: ChannelPipeline.Position = .last,
         withPipeliningAssistance pipelining: Bool = true,
-        withServerUpgrade upgrade: NIOHTTPServerUpgradeConfiguration? = nil,
+        withServerUpgrade upgrade: NIOHTTPServerUpgradeSendableConfiguration? = nil,
         withErrorHandling errorHandling: Bool = true,
         withOutboundHeaderValidation headerValidation: Bool = true
     ) -> EventLoopFuture<Void> {
@@ -320,10 +319,11 @@ extension ChannelPipeline {
     ///         spec compliance. Defaults to `true`.
     ///   - encoderConfiguration: The configuration for the ``HTTPResponseEncoder``.
     /// - Returns: An `EventLoopFuture` that will fire when the pipeline is configured.
+    @preconcurrency
     public func configureHTTPServerPipeline(
         position: ChannelPipeline.Position = .last,
         withPipeliningAssistance pipelining: Bool = true,
-        withServerUpgrade upgrade: NIOHTTPServerUpgradeConfiguration? = nil,
+        withServerUpgrade upgrade: NIOHTTPServerUpgradeSendableConfiguration? = nil,
         withErrorHandling errorHandling: Bool = true,
         withOutboundHeaderValidation headerValidation: Bool = true,
         withEncoderConfiguration encoderConfiguration: HTTPResponseEncoder.Configuration = .init()
@@ -338,13 +338,66 @@ extension ChannelPipeline {
         )
     }
 
+    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    ///
+    /// This function knows how to set up all first-party HTTP channel handlers appropriately
+    /// for server use. It supports the following features:
+    ///
+    /// 1. Providing assistance handling clients that pipeline HTTP requests, using the
+    ///     ``HTTPServerPipelineHandler``.
+    /// 2. Supporting HTTP upgrade, using the ``HTTPServerUpgradeHandler``.
+    /// 3. Providing assistance handling protocol errors.
+    /// 4. Validating outbound header fields to protect against response splitting attacks.
+    ///
+    /// This method will likely be extended in future with more support for other first-party
+    /// features.
+    ///
+    /// - Parameters:
+    ///   - position: Where in the pipeline to add the HTTP server handlers, defaults to `.last`.
+    ///   - pipelining: Whether to provide assistance handling HTTP clients that pipeline
+    ///         their requests. Defaults to `true`. If `false`, users will need to handle
+    ///         clients that pipeline themselves.
+    ///   - upgrade: Whether to add a `HTTPServerUpgradeHandler` to the pipeline, configured for
+    ///         HTTP upgrade. Defaults to `nil`, which will not add the handler to the pipeline. If
+    ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
+    ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
+    ///         details.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
+    ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
+    ///         spec compliance. Defaults to `true`.
+    ///   - encoderConfiguration: The configuration for the ``HTTPResponseEncoder``.
+    ///   - decoderLimitConfiguration: The limit configuration for the ``HTTPDecoder``.
+    /// - Returns: An `EventLoopFuture` that will fire when the pipeline is configured.
+    @preconcurrency
+    public func configureHTTPServerPipeline(
+        position: ChannelPipeline.Position = .last,
+        withPipeliningAssistance pipelining: Bool = true,
+        withServerUpgrade upgrade: NIOHTTPServerUpgradeSendableConfiguration? = nil,
+        withErrorHandling errorHandling: Bool = true,
+        withOutboundHeaderValidation headerValidation: Bool = true,
+        withEncoderConfiguration encoderConfiguration: HTTPResponseEncoder.Configuration = .init(),
+        withDecoderLimitConfiguration decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration = .init()
+    ) -> EventLoopFuture<Void> {
+        self._configureHTTPServerPipeline(
+            position: position,
+            withPipeliningAssistance: pipelining,
+            withServerUpgrade: upgrade,
+            withErrorHandling: errorHandling,
+            withOutboundHeaderValidation: headerValidation,
+            withEncoderConfiguration: encoderConfiguration,
+            withDecoderLimitConfiguration: decoderLimitConfiguration
+        )
+    }
+
     private func _configureHTTPServerPipeline(
         position: ChannelPipeline.Position = .last,
         withPipeliningAssistance pipelining: Bool = true,
-        withServerUpgrade upgrade: NIOHTTPServerUpgradeConfiguration? = nil,
+        withServerUpgrade upgrade: NIOHTTPServerUpgradeSendableConfiguration? = nil,
         withErrorHandling errorHandling: Bool = true,
         withOutboundHeaderValidation headerValidation: Bool = true,
-        withEncoderConfiguration encoderConfiguration: HTTPResponseEncoder.Configuration = .init()
+        withEncoderConfiguration encoderConfiguration: HTTPResponseEncoder.Configuration = .init(),
+        withDecoderLimitConfiguration decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration = .init()
     ) -> EventLoopFuture<Void> {
         let future: EventLoopFuture<Void>
 
@@ -357,7 +410,8 @@ extension ChannelPipeline {
                     withServerUpgrade: upgrade,
                     withErrorHandling: errorHandling,
                     withOutboundHeaderValidation: headerValidation,
-                    withEncoderConfiguration: encoderConfiguration
+                    withEncoderConfiguration: encoderConfiguration,
+                    withDecoderLimitConfiguration: decoderLimitConfiguration
                 )
             }
             future = self.eventLoop.makeCompletedFuture(result)
@@ -370,7 +424,8 @@ extension ChannelPipeline {
                     withServerUpgrade: upgrade,
                     withErrorHandling: errorHandling,
                     withOutboundHeaderValidation: headerValidation,
-                    withEncoderConfiguration: encoderConfiguration
+                    withEncoderConfiguration: encoderConfiguration,
+                    withDecoderLimitConfiguration: decoderLimitConfiguration
                 )
             }
         }
@@ -528,6 +583,39 @@ extension ChannelPipeline.SynchronousOperations {
     ///         from the pipeline.
     ///   - enableOutboundHeaderValidation: Whether or not request header validation is enforced.
     ///   - encoderConfiguration: The configuration for the ``HTTPRequestEncoder``.
+    ///   - decoderLimitConfiguration: The limit configuration for the ``HTTPDecoder``.
+    ///   - upgrade: Add a ``NIOHTTPClientUpgradeHandler`` to the pipeline, configured for
+    ///         HTTP upgrade. Should be a tuple of an array of ``NIOHTTPClientProtocolUpgrader`` and
+    ///         the upgrade completion handler. See the documentation on ``NIOHTTPClientUpgradeHandler``
+    ///         for more details.
+    /// - Throws: If the pipeline could not be configured.
+    public func addHTTPClientHandlers(
+        position: ChannelPipeline.SynchronousOperations.Position = .last,
+        leftOverBytesStrategy: RemoveAfterUpgradeStrategy = .dropBytes,
+        enableOutboundHeaderValidation: Bool = true,
+        encoderConfiguration: HTTPRequestEncoder.Configuration = .init(),
+        decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration = .init(),
+        withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration? = nil
+    ) throws {
+        try self._addHTTPClientHandlers(
+            position: position,
+            leftOverBytesStrategy: leftOverBytesStrategy,
+            enableOutboundHeaderValidation: enableOutboundHeaderValidation,
+            encoderConfiguration: encoderConfiguration,
+            decoderLimitConfiguration: decoderLimitConfiguration,
+            withClientUpgrade: upgrade
+        )
+    }
+
+    /// Configure a `ChannelPipeline` for use as a HTTP client.
+    ///
+    /// - important: This **must** be called on the Channel's event loop.
+    /// - Parameters:
+    ///   - position: The position in the `ChannelPipeline` where to add the HTTP client handlers. Defaults to `.last`.
+    ///   - leftOverBytesStrategy: The strategy to use when dealing with leftover bytes after removing the `HTTPDecoder`
+    ///         from the pipeline.
+    ///   - enableOutboundHeaderValidation: Whether or not request header validation is enforced.
+    ///   - encoderConfiguration: The configuration for the ``HTTPRequestEncoder``.
     ///   - upgrade: Add a ``NIOHTTPClientUpgradeHandler`` to the pipeline, configured for
     ///         HTTP upgrade. Should be a tuple of an array of ``NIOHTTPClientProtocolUpgrader`` and
     ///         the upgrade completion handler. See the documentation on ``NIOHTTPClientUpgradeHandler``
@@ -557,68 +645,43 @@ extension ChannelPipeline.SynchronousOperations {
         leftOverBytesStrategy: RemoveAfterUpgradeStrategy = .dropBytes,
         enableOutboundHeaderValidation: Bool = true,
         encoderConfiguration: HTTPRequestEncoder.Configuration = .init(),
+        decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration = .init(),
         withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration? = nil
     ) throws {
-        // Why two separate functions? With the fast-path (no upgrader, yes header validator) we can promote the Array of handlers
-        // to the stack and skip an allocation.
-        if upgrade != nil || enableOutboundHeaderValidation != true {
-            try self._addHTTPClientHandlersFallback(
-                position: position,
-                leftOverBytesStrategy: leftOverBytesStrategy,
-                enableOutboundHeaderValidation: enableOutboundHeaderValidation,
-                encoderConfiguration: encoderConfiguration,
-                withClientUpgrade: upgrade
-            )
-        } else {
-            try self._addHTTPClientHandlers(
-                position: position,
-                leftOverBytesStrategy: leftOverBytesStrategy,
-                encoderConfiguration: encoderConfiguration
-            )
-        }
-    }
-
-    private func _addHTTPClientHandlers(
-        position: ChannelPipeline.SynchronousOperations.Position,
-        leftOverBytesStrategy: RemoveAfterUpgradeStrategy,
-        encoderConfiguration: HTTPRequestEncoder.Configuration
-    ) throws {
         self.eventLoop.assertInEventLoop()
         let requestEncoder = HTTPRequestEncoder(configuration: encoderConfiguration)
-        let responseDecoder = HTTPResponseDecoder(leftOverBytesStrategy: leftOverBytesStrategy)
-        let requestHeaderValidator = NIOHTTPRequestHeadersValidator()
-        let handlers: [ChannelHandler] = [
-            requestEncoder, ByteToMessageHandler(responseDecoder), requestHeaderValidator,
-        ]
-        try self.addHandlers(handlers, position: position)
-    }
+        let responseDecoder = ByteToMessageHandler(
+            HTTPResponseDecoder(
+                leftOverBytesStrategy: leftOverBytesStrategy,
+                limitConfiguration: decoderLimitConfiguration
+            )
+        )
+        let requestHeaderValidator = enableOutboundHeaderValidation ? NIOHTTPRequestHeadersValidator() : nil
 
-    private func _addHTTPClientHandlersFallback(
-        position: ChannelPipeline.SynchronousOperations.Position,
-        leftOverBytesStrategy: RemoveAfterUpgradeStrategy,
-        enableOutboundHeaderValidation: Bool,
-        encoderConfiguration: HTTPRequestEncoder.Configuration,
-        withClientUpgrade upgrade: NIOHTTPClientUpgradeConfiguration?
-    ) throws {
-        self.eventLoop.assertInEventLoop()
-        let requestEncoder = HTTPRequestEncoder(configuration: encoderConfiguration)
-        let responseDecoder = HTTPResponseDecoder(leftOverBytesStrategy: leftOverBytesStrategy)
-        var handlers: [RemovableChannelHandler] = [requestEncoder, ByteToMessageHandler(responseDecoder)]
-
-        if enableOutboundHeaderValidation {
-            handlers.append(NIOHTTPRequestHeadersValidator())
+        // The handlers are added one by one with their static types, rather than as an array of existentials, so that
+        // the pipeline can call generic handlers like `ByteToMessageHandler<HTTPResponseDecoder>` through their
+        // specialized implementations. Each handler is added after the previous one, which keeps them in order
+        // wherever `position` is.
+        try self.addHandler(requestEncoder, position: position)
+        try self.addHandler(responseDecoder, position: .after(requestEncoder))
+        var previous: ChannelHandler = responseDecoder
+        if let requestHeaderValidator {
+            try self.addHandler(requestHeaderValidator, position: .after(previous))
+            previous = requestHeaderValidator
         }
 
-        if let upgrade = upgrade {
+        if let upgrade {
+            var httpHandlers: [RemovableChannelHandler] = [requestEncoder, responseDecoder]
+            if let requestHeaderValidator {
+                httpHandlers.append(requestHeaderValidator)
+            }
             let upgrader = NIOHTTPClientUpgradeHandler(
                 upgraders: upgrade.upgraders,
-                httpHandlers: handlers,
+                httpHandlers: httpHandlers,
                 upgradeCompletionHandler: upgrade.completionHandler
             )
-            handlers.append(upgrader)
+            try self.addHandler(upgrader, position: .after(previous))
         }
-
-        try self.addHandlers(handlers, position: position)
     }
 
     /// Configure a `ChannelPipeline` for use as a HTTP server.
@@ -879,6 +942,58 @@ extension ChannelPipeline.SynchronousOperations {
     ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
     ///         spec compliance. Defaults to `true`.
     ///   - encoderConfiguration: The configuration for the ``HTTPRequestEncoder``.
+    ///   - decoderLimitConfiguration: The limit configuration for the ``HTTPDecoder``.
+    /// - Throws: If the pipeline could not be configured.
+    public func configureHTTPServerPipeline(
+        position: ChannelPipeline.SynchronousOperations.Position = .last,
+        withPipeliningAssistance pipelining: Bool = true,
+        withServerUpgrade upgrade: NIOHTTPServerUpgradeConfiguration? = nil,
+        withErrorHandling errorHandling: Bool = true,
+        withOutboundHeaderValidation headerValidation: Bool = true,
+        withEncoderConfiguration encoderConfiguration: HTTPResponseEncoder.Configuration,
+        withDecoderLimitConfiguration decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration,
+    ) throws {
+        try self._configureHTTPServerPipeline(
+            position: position,
+            withPipeliningAssistance: pipelining,
+            withServerUpgrade: upgrade,
+            withErrorHandling: errorHandling,
+            withOutboundHeaderValidation: headerValidation,
+            withEncoderConfiguration: encoderConfiguration,
+            withDecoderLimitConfiguration: decoderLimitConfiguration
+        )
+    }
+
+    /// Configure a `ChannelPipeline` for use as a HTTP server.
+    ///
+    /// This function knows how to set up all first-party HTTP channel handlers appropriately
+    /// for server use. It supports the following features:
+    ///
+    /// 1. Providing assistance handling clients that pipeline HTTP requests, using the
+    ///     `HTTPServerPipelineHandler`.
+    /// 2. Supporting HTTP upgrade, using the `HTTPServerUpgradeHandler`.
+    /// 3. Providing assistance handling protocol errors.
+    /// 4. Validating outbound header fields to protect against response splitting attacks.
+    ///
+    /// This method will likely be extended in future with more support for other first-party
+    /// features.
+    ///
+    /// - important: This **must** be called on the Channel's event loop.
+    /// - Parameters:
+    ///   - position: Where in the pipeline to add the HTTP server handlers, defaults to `.last`.
+    ///   - pipelining: Whether to provide assistance handling HTTP clients that pipeline
+    ///         their requests. Defaults to `true`. If `false`, users will need to handle
+    ///         clients that pipeline themselves.
+    ///   - upgrade: Whether to add a `HTTPServerUpgradeHandler` to the pipeline, configured for
+    ///         HTTP upgrade. Defaults to `nil`, which will not add the handler to the pipeline. If
+    ///         provided should be a tuple of an array of `HTTPServerProtocolUpgrader` and the upgrade
+    ///         completion handler. See the documentation on `HTTPServerUpgradeHandler` for more
+    ///         details.
+    ///   - errorHandling: Whether to provide assistance handling protocol errors (e.g.
+    ///         failure to parse the HTTP request) by sending 400 errors. Defaults to `true`.
+    ///   - headerValidation: Whether to validate outbound request headers to confirm that they meet
+    ///         spec compliance. Defaults to `true`.
+    ///   - encoderConfiguration: The configuration for the ``HTTPRequestEncoder``.
     /// - Throws: If the pipeline could not be configured.
     @available(*, deprecated, message: "Use ChannelPipeline.SynchronousOperations.Position instead")
     @_disfavoredOverload
@@ -907,37 +1022,63 @@ extension ChannelPipeline.SynchronousOperations {
         withServerUpgrade upgrade: NIOHTTPServerUpgradeConfiguration? = nil,
         withErrorHandling errorHandling: Bool = true,
         withOutboundHeaderValidation headerValidation: Bool = true,
-        withEncoderConfiguration encoderConfiguration: HTTPResponseEncoder.Configuration = .init()
+        withEncoderConfiguration encoderConfiguration: HTTPResponseEncoder.Configuration = .init(),
+        withDecoderLimitConfiguration decoderLimitConfiguration: NIOHTTPDecoderLimitConfiguration = .init()
     ) throws {
         self.eventLoop.assertInEventLoop()
 
         let responseEncoder = HTTPResponseEncoder(configuration: encoderConfiguration)
-        let requestDecoder = HTTPRequestDecoder(leftOverBytesStrategy: upgrade == nil ? .dropBytes : .forwardBytes)
+        // The encoder is outbound-only; the request decoder feeds it each decoded request's method
+        // so responses to HEAD/CONNECT are encoded without a body.
+        let requestDecoder = ByteToMessageHandler(
+            HTTPRequestDecoder(
+                leftOverBytesStrategy: upgrade == nil ? .dropBytes : .forwardBytes,
+                limitConfiguration: decoderLimitConfiguration,
+                responseEncoder: responseEncoder
+            )
+        )
+        let pipeliningHandler = pipelining ? HTTPServerPipelineHandler() : nil
+        let headerValidationHandler = headerValidation ? NIOHTTPResponseHeadersValidator() : nil
+        let errorHandler = errorHandling ? HTTPServerProtocolErrorHandler() : nil
 
-        var handlers: [RemovableChannelHandler] = [responseEncoder, ByteToMessageHandler(requestDecoder)]
-
-        if pipelining {
-            handlers.append(HTTPServerPipelineHandler())
+        // The handlers are added one by one with their static types, rather than as an array of existentials, so that
+        // the pipeline can call generic handlers like `ByteToMessageHandler<HTTPRequestDecoder>` through their
+        // specialized implementations. Each handler is added after the previous one, which keeps them in order
+        // wherever `position` is.
+        try self.addHandler(responseEncoder, position: position)
+        try self.addHandler(requestDecoder, position: .after(responseEncoder))
+        var previous: ChannelHandler = requestDecoder
+        if let pipeliningHandler {
+            try self.addHandler(pipeliningHandler, position: .after(previous))
+            previous = pipeliningHandler
         }
-
-        if headerValidation {
-            handlers.append(NIOHTTPResponseHeadersValidator())
+        if let headerValidationHandler {
+            try self.addHandler(headerValidationHandler, position: .after(previous))
+            previous = headerValidationHandler
         }
-
-        if errorHandling {
-            handlers.append(HTTPServerProtocolErrorHandler())
+        if let errorHandler {
+            try self.addHandler(errorHandler, position: .after(previous))
+            previous = errorHandler
         }
 
         if let (upgraders, completionHandler) = upgrade {
+            var extraHTTPHandlers: [RemovableChannelHandler] = [requestDecoder]
+            if let pipeliningHandler {
+                extraHTTPHandlers.append(pipeliningHandler)
+            }
+            if let headerValidationHandler {
+                extraHTTPHandlers.append(headerValidationHandler)
+            }
+            if let errorHandler {
+                extraHTTPHandlers.append(errorHandler)
+            }
             let upgrader = HTTPServerUpgradeHandler(
                 upgraders: upgraders,
                 httpEncoder: responseEncoder,
-                extraHTTPHandlers: Array(handlers.dropFirst()),
+                extraHTTPHandlers: extraHTTPHandlers,
                 upgradeCompletionHandler: completionHandler
             )
-            handlers.append(upgrader)
+            try self.addHandler(upgrader, position: .after(previous))
         }
-
-        try self.addHandlers(handlers, position: position)
     }
 }

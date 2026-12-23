@@ -23,12 +23,26 @@ import Dispatch
 /// Most of these are closures that pull a value from one future, call a user callback, push the
 /// result into another, then return a list of callbacks from the target future that are now ready to be invoked.
 ///
-/// In particular, note that _run() here continues to obtain and execute lists of callbacks until it completes.
+/// In particular, note that `_run()` here continues to obtain and execute lists of callbacks until it completes.
 /// This eliminates recursion when processing `flatMap()` chains.
 @usableFromInline
 internal struct CallbackList {
     @usableFromInline
-    internal typealias Element = () -> CallbackList
+    internal typealias Element = Wrapper
+
+    // The compiler is able to better optimize a struct holding a closure than just a raw closure
+    // when used as a generic parameter.
+    @usableFromInline
+    struct Wrapper {
+        @usableFromInline
+        var callback: () -> CallbackList
+
+        @inlinable
+        init(_ callback: @escaping () -> CallbackList) {
+            self.callback = callback
+        }
+    }
+
     @usableFromInline
     internal var firstCallback: Optional<Element>
     @usableFromInline
@@ -41,14 +55,14 @@ internal struct CallbackList {
     }
 
     @inlinable
-    internal mutating func append(_ callback: @escaping Element) {
+    internal mutating func append(_ callback: @escaping () -> CallbackList) {
         if self.firstCallback == nil {
-            self.firstCallback = callback
+            self.firstCallback = Wrapper(callback)
         } else {
             if self.furtherCallbacks != nil {
-                self.furtherCallbacks!.append(callback)
+                self.furtherCallbacks!.append(Wrapper(callback))
             } else {
-                self.furtherCallbacks = [callback]
+                self.furtherCallbacks = [Wrapper(callback)]
             }
         }
     }
@@ -89,7 +103,7 @@ internal struct CallbackList {
         case (.some(let onlyCallback), .none):
             var onlyCallback = onlyCallback
             loop: while true {
-                let cbl = onlyCallback()
+                let cbl = onlyCallback.callback()
                 switch (cbl.firstCallback, cbl.furtherCallbacks) {
                 case (.none, _):
                     break loop
@@ -99,7 +113,7 @@ internal struct CallbackList {
                 case (.some(_), .some(_)):
                     var pending = cbl._allCallbacks()
                     while let f = pending.popFirst() {
-                        let next = f()
+                        let next = f.callback()
                         next.appendAllCallbacks(&pending)
                     }
                     break loop
@@ -108,7 +122,7 @@ internal struct CallbackList {
         default:
             var pending = self._allCallbacks()
             while let f = pending.popFirst() {
-                let next = f()
+                let next = f.callback()
                 next.appendAllCallbacks(&pending)
             }
         }
@@ -117,6 +131,9 @@ internal struct CallbackList {
 
 @available(*, unavailable)
 extension CallbackList: Sendable {}
+
+@available(*, unavailable)
+extension CallbackList.Wrapper: Sendable {}
 
 /// Internal error for operations that return results that were not replaced
 @usableFromInline
@@ -156,6 +173,9 @@ internal struct OperationPlaceholderError: Error {
 ///     some other API, create an already-resolved object with `eventLoop.makeSucceededFuture(result)`
 ///     or `eventLoop.newFailedFuture(error:)`.
 ///
+/// Completing a promise is required. Dropping an `EventLoopPromise` without calling `succeed` or `fail`
+/// is programmer error and is asserted in debug builds.
+///
 /// - Note: `EventLoopPromise` has reference semantics.
 public struct EventLoopPromise<Value> {
     /// The `EventLoopFuture` which is used by the `EventLoopPromise`. You can use it to add callbacks which are notified once the
@@ -193,7 +213,7 @@ public struct EventLoopPromise<Value> {
     ///   - value: The successful result of the operation.
     @preconcurrency
     @inlinable
-    public func succeed(_ value: Value) where Value: Sendable {
+    public func succeed(_ value: sending Value) {
         self._resolve(value: .success(value))
     }
 
@@ -245,7 +265,7 @@ public struct EventLoopPromise<Value> {
     ///   - result: The result which will be used to succeed or fail this promise.
     @preconcurrency
     @inlinable
-    public func completeWith(_ result: Result<Value, Error>) where Value: Sendable {
+    public func completeWith(_ result: sending Result<Value, Error>) {
         self._resolve(value: result)
     }
 
@@ -258,12 +278,13 @@ public struct EventLoopPromise<Value> {
     /// - Parameters:
     ///   - value: The value to fire the future with.
     @inlinable
-    internal func _resolve(value: Result<Value, Error>) where Value: Sendable {
+    internal func _resolve(value: sending Result<Value, Error>) {
         if self.futureResult.eventLoop.inEventLoop {
             self._setValue(value: value)._run()
         } else {
+            let box = NIOLoopBound(sending: value, eventLoop: self.futureResult.eventLoop)
             self.futureResult.eventLoop.execute {
-                self._setValue(value: value)._run()
+                self._setValue(value: box.value)._run()
             }
         }
     }
@@ -403,6 +424,25 @@ extension EventLoopPromise: Equatable {}
 /// or `EventLoopFuture` callbacks need to invoke a lock (either directly or in the form of `DispatchQueue`) this
 /// should be considered a code smell worth investigating: the `EventLoop`-based synchronization guarantees of
 /// `EventLoopFuture` should be sufficient to guarantee thread-safety.
+///
+/// #### Callback lifetimes
+///
+/// Developers coming from UIKit or AppKit often capture `self` weakly in closures to avoid retain cycles.
+/// That pattern is unnecessary, and usually unhelpful, for `EventLoopFuture` callbacks.
+///
+/// Future callbacks are one-shot: they run at most once. After a callback has run, NIO drops it and any
+/// references it holds. If the process exits before the future completes, the callback is discarded with it.
+/// Callbacks are therefore not a source of unbreakable retain cycles.
+///
+/// In addition, a future is not allowed to remain unsatisfiable. Dropping an `EventLoopPromise` without
+/// completing it is programmer error and is asserted in debug builds. Any object that holds a promise is
+/// responsible for completing it or transferring that responsibility. As a result, every `EventLoopFuture`
+/// callback will either run or the process will exit first.
+///
+/// Because of those two properties, capturing `self` strongly in a future callback is the correct default.
+/// A weak or unowned capture does not make the callback safer: it only adds an extra nil check, or a crash
+/// if `self` has already been released. Prefer a strong capture unless you have a specific reason to do
+/// otherwise that is independent of NIO's future lifetime rules.
 public final class EventLoopFuture<Value> {
     // TODO: Provide a tracing facility.  It would be nice to be able to set '.debugTrace = true' on any EventLoopFuture or EventLoopPromise and have every subsequent chained EventLoopFuture report the success result or failure error.  That would simplify some debugging scenarios.
     @usableFromInline
@@ -431,7 +471,17 @@ public final class EventLoopFuture<Value> {
 
     /// A EventLoopFuture<Value> that has already succeeded
     @inlinable
-    internal init(eventLoop: EventLoop, value: Value) where Value: Sendable {
+    internal init(eventLoop: EventLoop, value: sending Value) {
+        self.eventLoop = eventLoop
+        self._value = .success(value)
+        self._callbacks = .init()
+    }
+
+    /// A EventLoopFuture<Value> that has already succeeded with an isolated (not-necessarily-sendable) value
+    @inlinable
+    internal init(eventLoop: EventLoop, isolatedValue value: Value) {
+        eventLoop.assertInEventLoop()
+
         self.eventLoop = eventLoop
         self._value = .success(value)
         self._callbacks = .init()
@@ -521,6 +571,44 @@ extension EventLoopFuture {
                 } else {
                     futureU.cascade(to: next)
                     return CallbackList()
+                }
+            case .failure(let error):
+                return next._setValue(value: .failure(error))
+            }
+        }
+        return next.futureResult
+    }
+
+    /// When the current `EventLoopFuture<Value>` is fulfilled, run the provided callback,
+    /// which will provide a new `EventLoopFuture.Isolated`.
+    ///
+    /// This is a variant of ``flatMap(_:)`` for cases where the inner future is known to be bound
+    /// to the same ``EventLoop`` as this future. Because the callback returns an
+    /// `EventLoopFuture<NewValue>.Isolated`, the caller is asserting that the future returned from
+    /// the callback is bound to the same ``EventLoop`` as this future.
+    /// `EventLoopFuture<NewValue>.Isolated` can only be constructed via
+    /// ``EventLoopFuture/assumeIsolated()``, which requires being on the future's event loop —
+    /// the callback runs on this future's event loop, so that construction is always safe.
+    ///
+    /// - Note: The `NewValue` need not be `Sendable` since the isolation domains of this future
+    /// and the future returned from the callback must be the same.
+    ///
+    /// - Parameters:
+    ///   - callback: Function that will receive the value of this `EventLoopFuture` and return
+    ///         a new `EventLoopFuture.Isolated`.
+    /// - Returns: A future that will receive the eventual value.
+    @inlinable
+    public func flatMapIsolated<NewValue>(
+        _ callback: @escaping @Sendable (Value) -> EventLoopFuture<NewValue>.Isolated
+    ) -> EventLoopFuture<NewValue> {
+        let next = EventLoopPromise<NewValue>.makeUnleakablePromise(eventLoop: self.eventLoop)
+        self._whenComplete {
+            switch self._value! {
+            case .success(let t):
+                let futureU = callback(t)
+                futureU._wrapped.eventLoop.assertInEventLoop()
+                return futureU._wrapped._addCallback {
+                    next._setValue(value: futureU._wrapped._value!)
                 }
             case .failure(let error):
                 return next._setValue(value: .failure(error))
@@ -728,9 +816,10 @@ extension EventLoopFuture {
     ) -> EventLoopFuture<NewValue> {
         self._flatMapResult(body)
     }
-    @usableFromInline typealias FlatMapResultCallback<NewValue, SomeError: Error> = @Sendable (Value) -> Result<
-        NewValue, SomeError
-    >
+    @usableFromInline typealias FlatMapResultCallback<NewValue, SomeError: Error> =
+        @Sendable (Value) -> Result<
+            NewValue, SomeError
+        >
 
     @inlinable
     func _flatMapResult<NewValue, SomeError: Error>(
@@ -889,7 +978,7 @@ extension EventLoopFuture {
 
     /// Internal: Set the value and return a list of callbacks that should be invoked as a result.
     ///
-    /// We need a seperate method for setting the error to avoid Sendable checking of `Value`
+    /// We need a separate method for setting the error to avoid Sendable checking of `Value`
     @inlinable
     internal func _setError(_ error: Error) -> CallbackList {
         self.eventLoop.assertInEventLoop()
@@ -1063,7 +1152,27 @@ extension EventLoopFuture {
     @preconcurrency
     @inlinable
     public func wait(file: StaticString = #file, line: UInt = #line) throws -> Value where Value: Sendable {
+        #if os(WASI)
+        // NOTE: As of July 22, 2025 `wait()` calling wait() is not supported on WASI platforms.
+        //
+        // This may change down the road if and when true multi-threading evolves. But right now
+        // calling wait here results in the following runtime crash:
+        //
+        // ```
+        // SomeExecutable.wasm:0x123456 Uncaught (in promise) RuntimeError: Atomics.wait cannot be called in this context
+        // ```
+        //
+        // Using the following fatal error here gives wasm runtime users a much more clear error message
+        // to identify the issue.
+        //
+        // If you're running into this error on WASI, refactoring to `get()` instead of `wait()` will
+        // likely solve the issue.
+        fatalError(
+            "NIO's wait() function should not be called on WASI platforms. It will freeze or crash. Use get() instead."
+        )
+        #else
         try self._blockingWaitForFutureCompletion(file: file, line: line)
+        #endif
     }
 
     @inlinable

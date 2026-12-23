@@ -11,13 +11,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 //===----------------------------------------------------------------------===//
-#if !canImport(Darwin) || swift(>=5.10)
 import NIOCore
 
 /// An object that implements `NIOTypedHTTPClientProtocolUpgrader` knows how to handle HTTP upgrade to
 /// a protocol on a client-side channel.
 /// It has the option of denying this upgrade based upon the server response.
-public protocol NIOTypedHTTPClientProtocolUpgrader<UpgradeResult> {
+@preconcurrency
+public protocol NIOTypedHTTPClientProtocolUpgrader<UpgradeResult>: Sendable {
     associatedtype UpgradeResult: Sendable
 
     /// The protocol this upgrader knows how to support.
@@ -42,7 +42,7 @@ public protocol NIOTypedHTTPClientProtocolUpgrader<UpgradeResult> {
 
 /// The upgrade configuration for the ``NIOTypedHTTPClientUpgradeHandler``.
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-public struct NIOTypedHTTPClientUpgradeConfiguration<UpgradeResult: Sendable> {
+public struct NIOTypedHTTPClientUpgradeConfiguration<UpgradeResult: Sendable>: Sendable {
     /// The initial request head that is sent out once the channel becomes active.
     public var upgradeRequestHead: HTTPRequestHead
 
@@ -127,6 +127,14 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
 
     public func handlerAdded(context: ChannelHandlerContext) {
         self._upgradeResultPromise = context.eventLoop.makePromise(of: UpgradeResult.self)
+        if context.channel.isActive {
+            switch self.stateMachine.channelActive() {
+            case .writeUpgradeRequest:
+                self.writeUpgradeRequest(context: context)
+            case .none:
+                break
+            }
+        }
     }
 
     public func handlerRemoved(context: ChannelHandlerContext) {
@@ -141,10 +149,7 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
     public func channelActive(context: ChannelHandlerContext) {
         switch self.stateMachine.channelActive() {
         case .writeUpgradeRequest:
-            context.write(Self.wrapOutboundOut(.head(self.upgradeRequestHead)), promise: nil)
-            context.write(Self.wrapOutboundOut(.body(.byteBuffer(.init()))), promise: nil)
-            context.writeAndFlush(Self.wrapOutboundOut(.end(nil)), promise: nil)
-
+            self.writeUpgradeRequest(context: context)
         case .none:
             break
         }
@@ -179,7 +184,7 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
     public func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         switch self.stateMachine.channelReadData(data) {
         case .unwrapData:
-            let responsePart = Self.unwrapInboundIn(data)
+            let responsePart = NIOTypedHTTPClientUpgradeHandler.unwrapInboundIn(data)
             self.channelRead(context: context, responsePart: responsePart)
 
         case .fireChannelRead:
@@ -190,19 +195,32 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
         }
     }
 
+    public func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        self.upgradeResultPromise.fail(error)
+        context.fireErrorCaught(error)
+    }
+
+    private func writeUpgradeRequest(context: ChannelHandlerContext) {
+        context.write(
+            NIOTypedHTTPClientUpgradeHandler.wrapOutboundOut(.head(self.upgradeRequestHead)),
+            promise: nil
+        )
+        context.write(NIOTypedHTTPClientUpgradeHandler.wrapOutboundOut(.body(.byteBuffer(.init()))), promise: nil)
+        context.writeAndFlush(NIOTypedHTTPClientUpgradeHandler.wrapOutboundOut(.end(nil)), promise: nil)
+    }
+
     private func channelRead(context: ChannelHandlerContext, responsePart: HTTPClientResponsePart) {
-        let loopBoundContext = context.loopBound
         switch self.stateMachine.channelReadResponsePart(responsePart) {
         case .fireErrorCaughtAndRemoveHandler(let error):
             self.upgradeResultPromise.fail(error)
             context.fireErrorCaught(error)
-            context.pipeline.removeHandler(self, promise: nil)
+            context.pipeline.syncOperations.removeHandler(self, promise: nil)
 
         case .runNotUpgradingInitializer:
             self.notUpgradingCompletionHandler(context.channel)
                 .hop(to: context.eventLoop)
+                .assumeIsolated()
                 .whenComplete { result in
-                    let context = loopBoundContext.value
                     self.upgradingHandlerCompleted(context: context, result)
                 }
 
@@ -226,13 +244,12 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
         // Before we start the upgrade we have to remove the HTTPEncoder and HTTPDecoder handlers from the
         // pipeline, to prevent them parsing any more data. We'll buffer the incoming data until that completes.
         let channel = context.channel
-        let loopBoundContext = context.loopBound
         self.removeHTTPHandlers(pipeline: context.pipeline)
             .flatMap {
                 upgrader.upgrade(channel: channel, upgradeResponse: responseHead)
             }.hop(to: context.eventLoop)
+            .assumeIsolated()
             .whenComplete { result in
-                let context = loopBoundContext.value
                 self.upgradingHandlerCompleted(context: context, result)
             }
     }
@@ -245,7 +262,7 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
         case .fireErrorCaughtAndRemoveHandler(let error):
             self.upgradeResultPromise.fail(error)
             context.fireErrorCaught(error)
-            context.pipeline.removeHandler(self, promise: nil)
+            context.pipeline.syncOperations.removeHandler(self, promise: nil)
 
         case .fireErrorCaughtAndStartUnbuffering(let error):
             self.upgradeResultPromise.fail(error)
@@ -258,7 +275,7 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
 
         case .removeHandler(let value):
             self.upgradeResultPromise.succeed(value)
-            context.pipeline.removeHandler(self, promise: nil)
+            context.pipeline.syncOperations.removeHandler(self, promise: nil)
 
         case .none:
             break
@@ -273,7 +290,7 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
 
             case .fireChannelReadCompleteAndRemoveHandler:
                 context.fireChannelReadComplete()
-                context.pipeline.removeHandler(self, promise: nil)
+                context.pipeline.syncOperations.removeHandler(self, promise: nil)
                 return
             }
         }
@@ -285,8 +302,10 @@ public final class NIOTypedHTTPClientUpgradeHandler<UpgradeResult: Sendable>: Ch
             return pipeline.eventLoop.makeSucceededFuture(())
         }
 
-        let removeFutures = self.httpHandlers.map { pipeline.removeHandler($0) }
+        let removeFutures = self.httpHandlers.map { pipeline.syncOperations.removeHandler($0) }
         return .andAllSucceed(removeFutures, on: pipeline.eventLoop)
     }
 }
-#endif
+
+@available(*, unavailable)
+extension NIOTypedHTTPClientUpgradeHandler: Sendable {}

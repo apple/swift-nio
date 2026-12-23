@@ -11,7 +11,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 //===----------------------------------------------------------------------===//
-#if !canImport(Darwin) || swift(>=5.10)
 import DequeModule
 import NIOCore
 
@@ -92,7 +91,10 @@ struct NIOTypedHTTPClientUpgraderStateMachine<UpgradeResult> {
         case .finished:
             return nil
 
-        case .awaitingUpgradeResponseHead, .awaitingUpgradeResponseEnd, .unbuffering, .upgrading:
+        case .awaitingUpgradeResponseHead:
+            return nil
+
+        case .awaitingUpgradeResponseEnd, .unbuffering, .upgrading:
             fatalError("Internal inconsistency in HTTPClientUpgradeStateMachine")
 
         case .modifying:
@@ -192,10 +194,11 @@ struct NIOTypedHTTPClientUpgraderStateMachine<UpgradeResult> {
 
             // Ok, we have a HTTP response. Check if it's an upgrade confirmation.
             // If it's not, we want to pass it on and remove ourselves from the channel pipeline.
-            let acceptedProtocols = response.headers[canonicalForm: "upgrade"]
-
             // At the moment we only upgrade to the first protocol returned from the server.
-            guard let protocolName = acceptedProtocols.first?.lowercased() else {
+            guard
+                let acceptedProtocols = response.headers.upgradeProtocols(),
+                let protocolName = acceptedProtocols.first?.lowercased()
+            else {
                 // There are no upgrade protocols returned.
                 self.state = .finished
                 return .fireErrorCaughtAndRemoveHandler(NIOHTTPClientUpgradeError.responseProtocolNotFound)
@@ -334,4 +337,3 @@ struct NIOTypedHTTPClientUpgraderStateMachine<UpgradeResult> {
         }
     }
 }
-#endif

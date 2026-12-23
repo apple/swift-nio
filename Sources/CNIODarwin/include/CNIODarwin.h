@@ -24,6 +24,10 @@
 #include <sys/stat.h>
 #include <fts.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Darwin platforms do not have a sendmmsg implementation available to them. This C module
 // provides a shim that implements sendmmsg on top of sendmsg. It also provides a shim for
 // recvmmsg, but does not actually implement that shim, instantly throwing errors if called.
@@ -44,6 +48,7 @@ extern const int CNIODarwin_IPTOS_ECN_ECT1;
 extern const int CNIODarwin_IPTOS_ECN_CE;
 extern const int CNIODarwin_IPV6_RECVPKTINFO;
 extern const int CNIODarwin_IPV6_PKTINFO;
+extern const int CNIODarwin_IPV6_DONTFRAG;
 
 int CNIODarwin_sendmmsg(int sockfd, CNIODarwin_mmsghdr *msgvec, unsigned int vlen, int flags);
 int CNIODarwin_recvmmsg(int sockfd, CNIODarwin_mmsghdr *msgvec, unsigned int vlen, int flags, struct timespec *timeout);
@@ -59,6 +64,10 @@ size_t CNIODarwin_CMSG_SPACE(size_t);
 extern const unsigned long CNIODarwin_IOCTL_VM_SOCKETS_GET_LOCAL_CID;
 
 const char* CNIODarwin_dirent_dname(struct dirent* ent);
+
+#ifdef __cplusplus
+}  /* extern "C" */
+#endif
 
 #endif  // __APPLE__
 #endif  // C_NIO_DARWIN_H

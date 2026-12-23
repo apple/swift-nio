@@ -20,41 +20,66 @@ import XCTest
 @testable import NIOPosix
 
 class BootstrapTest: XCTestCase {
-    var group: MultiThreadedEventLoopGroup!
-    var groupBag: [MultiThreadedEventLoopGroup]? = nil  // protected by `self.lock`
-    let lock = NIOLock()
+    var group: MultiThreadedEventLoopGroup {
+        self.state.withLockedValue {
+            $0.group!
+        }
+    }
+
+    var groupBag: [MultiThreadedEventLoopGroup]? {
+        self.state.withLockedValue {
+            $0.groupBag
+        }
+    }
+
+    struct State {
+        var group: MultiThreadedEventLoopGroup?
+        var groupBag: [MultiThreadedEventLoopGroup]?
+
+        init() {
+            self.group = nil
+            self.groupBag = nil
+        }
+    }
+
+    private let state = NIOLockedValueBox<State>(State())
 
     override func setUp() {
-        XCTAssertNil(self.group)
-        self.group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
-        self.lock.withLock {
-            XCTAssertNil(self.groupBag)
-            self.groupBag = []
+        self.state.withLockedValue {
+            XCTAssertNil($0.group)
+            XCTAssertNil($0.groupBag)
+
+            let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+            $0.group = group
+            $0.groupBag = []
         }
     }
 
     override func tearDown() {
-        XCTAssertNoThrow(
-            try self.lock.withLock {
-                guard let groupBag = self.groupBag else {
+        let group = try? assertNoThrowWithValue(
+            try self.state.withLockedValue { state -> MultiThreadedEventLoopGroup? in
+                guard let groupBag = state.groupBag else {
                     XCTFail()
-                    return
+                    return nil
                 }
                 for group in groupBag {
                     XCTAssertNoThrow(try group.syncShutdownGracefully())
                 }
-                self.groupBag = nil
-                XCTAssertNotNil(self.group)
+                state.groupBag = nil
+                let group = state.group
+                state.group = nil
+                XCTAssertNotNil(group)
+                return group
             }
         )
-        XCTAssertNoThrow(try self.group?.syncShutdownGracefully())
-        self.group = nil
+
+        XCTAssertNoThrow(try group?.syncShutdownGracefully())
     }
 
-    func freshEventLoop() -> EventLoop {
+    static func freshEventLoop(_ state: NIOLockedValueBox<State>) -> EventLoop {
         let group: MultiThreadedEventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
-        self.lock.withLock {
-            self.groupBag!.append(group)
+        state.withLockedValue {
+            $0.groupBag!.append(group)
         }
         return group.next()
     }
@@ -111,23 +136,23 @@ class BootstrapTest: XCTestCase {
     }
 
     func testTCPBootstrapsTolerateFuturesFromDifferentEventLoopsReturnedInInitializers() throws {
-        let childChannelDone = self.freshEventLoop().makePromise(of: Void.self)
-        let serverChannelDone = self.freshEventLoop().makePromise(of: Void.self)
+        let childChannelDone = Self.freshEventLoop(self.state).makePromise(of: Void.self)
+        let serverChannelDone = Self.freshEventLoop(self.state).makePromise(of: Void.self)
         let serverChannel = try assertNoThrowWithValue(
-            ServerBootstrap(group: self.freshEventLoop())
-                .childChannelInitializer { channel in
+            ServerBootstrap(group: Self.freshEventLoop(self.state))
+                .childChannelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
                     defer {
                         childChannelDone.succeed(())
                     }
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
-                .serverChannelInitializer { channel in
+                .serverChannelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
                     defer {
                         serverChannelDone.succeed(())
                     }
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
                 .bind(host: "127.0.0.1", port: 0)
                 .wait()
@@ -137,10 +162,10 @@ class BootstrapTest: XCTestCase {
         }
 
         let client = try assertNoThrowWithValue(
-            ClientBootstrap(group: self.freshEventLoop())
-                .channelInitializer { channel in
+            ClientBootstrap(group: Self.freshEventLoop(self.state))
+                .channelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
                 .connect(to: serverChannel.localAddress!)
                 .wait()
@@ -153,11 +178,14 @@ class BootstrapTest: XCTestCase {
     }
 
     func testUDPBootstrapToleratesFuturesFromDifferentEventLoopsReturnedInInitializers() throws {
+        #if os(Windows)
+        throw XCTSkip("Datagram channels are not yet functional on Windows")
+        #endif
         XCTAssertNoThrow(
-            try DatagramBootstrap(group: self.freshEventLoop())
-                .channelInitializer { channel in
+            try DatagramBootstrap(group: Self.freshEventLoop(self.state))
+                .channelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
                 .bind(host: "127.0.0.1", port: 0)
                 .wait()
@@ -166,7 +194,12 @@ class BootstrapTest: XCTestCase {
         )
     }
 
+    #if !os(Windows)
+    // Uses Posix.socketpair / socklen_t / CInt socket handles, unavailable on Windows.
     func testPreConnectedClientSocketToleratesFuturesFromDifferentEventLoopsReturnedInInitializers() throws {
+        #if os(Windows)
+        throw XCTSkip("Bootstrapping from a pre-connected socket is not yet supported on Windows")
+        #endif
         var socketFDs: [CInt] = [-1, -1]
         XCTAssertNoThrow(
             try Posix.socketpair(
@@ -182,10 +215,10 @@ class BootstrapTest: XCTestCase {
         }
 
         XCTAssertNoThrow(
-            try ClientBootstrap(group: self.freshEventLoop())
-                .channelInitializer { channel in
+            try ClientBootstrap(group: Self.freshEventLoop(self.state))
+                .channelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
                 .withConnectedSocket(socketFDs[0])
                 .wait()
@@ -195,6 +228,9 @@ class BootstrapTest: XCTestCase {
     }
 
     func testPreConnectedServerSocketToleratesFuturesFromDifferentEventLoopsReturnedInInitializers() throws {
+        #if os(Windows)
+        throw XCTSkip("Bootstrapping from a pre-connected socket is not yet supported on Windows")
+        #endif
         let socket =
             try NIOBSDSocket.socket(domain: .inet, type: .stream, protocolSubtype: .default)
 
@@ -207,33 +243,33 @@ class BootstrapTest: XCTestCase {
             )
         }
 
-        let childChannelDone = self.freshEventLoop().next().makePromise(of: Void.self)
-        let serverChannelDone = self.freshEventLoop().next().makePromise(of: Void.self)
+        let childChannelDone = Self.freshEventLoop(self.state).next().makePromise(of: Void.self)
+        let serverChannelDone = Self.freshEventLoop(self.state).next().makePromise(of: Void.self)
 
         let serverChannel = try assertNoThrowWithValue(
-            try ServerBootstrap(group: self.freshEventLoop())
-                .childChannelInitializer { channel in
+            try ServerBootstrap(group: Self.freshEventLoop(self.state))
+                .childChannelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
                     defer {
                         childChannelDone.succeed(())
                     }
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
-                .serverChannelInitializer { channel in
+                .serverChannelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
                     defer {
                         serverChannelDone.succeed(())
                     }
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
                 .withBoundSocket(socket)
                 .wait()
         )
         let client = try assertNoThrowWithValue(
-            ClientBootstrap(group: self.freshEventLoop())
-                .channelInitializer { channel in
+            ClientBootstrap(group: Self.freshEventLoop(self.state))
+                .channelInitializer { [state] channel in
                     XCTAssert(channel.eventLoop.inEventLoop)
-                    return self.freshEventLoop().makeSucceededFuture(())
+                    return Self.freshEventLoop(state).makeSucceededFuture(())
                 }
                 .connect(to: serverChannel.localAddress!)
                 .wait()
@@ -244,6 +280,7 @@ class BootstrapTest: XCTestCase {
         XCTAssertNoThrow(try childChannelDone.futureResult.wait())
         XCTAssertNoThrow(try serverChannelDone.futureResult.wait())
     }
+    #endif
 
     func testTCPClientBootstrapAllowsConformanceCorrectly() throws {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
@@ -355,7 +392,10 @@ class BootstrapTest: XCTestCase {
         )
     }
 
-    func testPreConnectedSocketSetsChannelOptionsBeforeChannelInitializer() {
+    func testPreConnectedSocketSetsChannelOptionsBeforeChannelInitializer() throws {
+        #if os(Windows)
+        throw XCTSkip("Creating a channel from a pre-connected socket is not supported on Windows")
+        #else
         XCTAssertNoThrow(
             try withTCPServerChannel(group: self.group) { server in
                 var maybeSocket: Socket? = nil
@@ -388,9 +428,13 @@ class BootstrapTest: XCTestCase {
                 XCTAssertNoThrow(try channel?.close().wait())
             }
         )
+        #endif
     }
 
-    func testDatagramBootstrapSetsChannelOptionsBeforeChannelInitializer() {
+    func testDatagramBootstrapSetsChannelOptionsBeforeChannelInitializer() throws {
+        #if os(Windows)
+        throw XCTSkip("Datagram channels are not yet functional on Windows")
+        #endif
         var channel: Channel? = nil
         XCTAssertNoThrow(
             channel = try DatagramBootstrap(group: self.group)
@@ -411,7 +455,10 @@ class BootstrapTest: XCTestCase {
         XCTAssertNoThrow(try channel?.close().wait())
     }
 
-    func testPipeBootstrapSetsChannelOptionsBeforeChannelInitializer() {
+    func testPipeBootstrapSetsChannelOptionsBeforeChannelInitializer() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipe channels are not supported on Windows")
+        #endif
         XCTAssertNoThrow(
             try withPipe { inPipe, outPipe in
                 var maybeInFD: CInt? = nil
@@ -445,20 +492,23 @@ class BootstrapTest: XCTestCase {
         )
     }
 
-    func testPipeBootstrapInEventLoop() {
+    func testPipeBootstrapInEventLoop() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipe channels are not supported on Windows")
+        #else
         let testGrp = DispatchGroup()
         testGrp.enter()
 
         let eventLoop = self.group.next()
 
         XCTAssertNoThrow(
-            try eventLoop.submit {
+            try eventLoop.submit { [group = self.group] in
                 let pipe = Pipe()
                 defer {
                     XCTAssertNoThrow(try pipe.fileHandleForReading.close())
                     XCTAssertNoThrow(try pipe.fileHandleForWriting.close())
                 }
-                return NIOPipeBootstrap(group: self.group)
+                return NIOPipeBootstrap(group: group)
                     .takingOwnershipOfDescriptors(
                         input: dup(pipe.fileHandleForReading.fileDescriptor),
                         output: dup(pipe.fileHandleForWriting.fileDescriptor)
@@ -471,6 +521,7 @@ class BootstrapTest: XCTestCase {
             }.wait()
         )
         testGrp.wait()
+        #endif
     }
 
     func testServerBootstrapAddsAcceptHandlerAfterServerChannelInitialiser() {
@@ -686,7 +737,10 @@ class BootstrapTest: XCTestCase {
         )
     }
 
-    func testClientBindWorksOnSocketsBoundToEitherIPv4OrIPv6Only() {
+    func testClientBindWorksOnSocketsBoundToEitherIPv4OrIPv6Only() throws {
+        #if os(Windows)
+        throw XCTSkip("Binding a client socket to an IPv4/IPv6 address crashes on Windows")
+        #endif
         for isIPv4 in [true, false] {
             guard System.supportsIPv6 || isIPv4 else {
                 continue  // need to skip IPv6 tests if we don't support it.
@@ -772,7 +826,12 @@ class BootstrapTest: XCTestCase {
     }
 
     // There was a bug where file handle ownership was not released when creating pipe channels failed.
-    func testReleaseFileHandleOnOwningFailure() {
+    #if !os(Windows)
+    // Uses raw socket()/Posix.socketpair with CInt handles, unavailable on Windows.
+    func testReleaseFileHandleOnOwningFailure() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipe channels are not supported on Windows")
+        #endif
         struct NIOPipeBootstrapHooksChannelFail: NIOPipeBootstrapHooks {
             func makePipeChannel(
                 eventLoop: NIOPosix.SelectableEventLoop,
@@ -798,6 +857,96 @@ class BootstrapTest: XCTestCase {
         let channelFuture = bootstrap?.takingOwnershipOfDescriptor(inputOutput: sock)
         XCTAssertThrowsError(try channelFuture?.wait())
     }
+
+    private func doTestNoDoubleAddOnPipeBootstrapTakingOwnership(
+        _ method: (NIOPipeBootstrap, CInt) -> EventLoopFuture<Channel>
+    ) throws {
+        var socketPair: [CInt] = [-1, -1]
+        XCTAssertNoThrow(
+            try socketPair.withUnsafeMutableBufferPointer { socketPairPtr in
+                precondition(socketPairPtr.count == 2)
+                try Posix.socketpair(
+                    domain: .local,
+                    type: .stream,
+                    protocolSubtype: .default,
+                    socketVector: socketPairPtr.baseAddress
+                )
+            }
+        )
+        defer {
+            XCTAssertNoThrow(try socketPair.filter { $0 > 0 }.forEach(Posix.close(descriptor:)))
+        }
+
+        let elg = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer {
+            XCTAssertNoThrow(try elg.syncShutdownGracefully())
+        }
+
+        let handler = AddOnceHandler()
+        let bootstrap = NIOPipeBootstrap(group: elg)
+            .channelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(handler)
+                }
+            }
+
+        let channel = try method(bootstrap, dup(socketPair[0])).wait()
+
+        defer {
+            try! channel.close().wait()
+        }
+
+        XCTAssertEqual(handler.added.withLockedValue { $0 }, 1)
+    }
+
+    func testNoDoubleAddOnPipeBootstrapTakingOwnership_inputOutput() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipe channels are not supported on Windows")
+        #endif
+        try self.doTestNoDoubleAddOnPipeBootstrapTakingOwnership {
+            $0.takingOwnershipOfDescriptor(inputOutput: $1)
+        }
+    }
+
+    func testNoDoubleAddOnPipeBootstrapTakingOwnership_input() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipe channels are not supported on Windows")
+        #endif
+        try self.doTestNoDoubleAddOnPipeBootstrapTakingOwnership {
+            $0.takingOwnershipOfDescriptor(input: $1)
+        }
+    }
+
+    func testNoDoubleAddOnPipeBootstrapTakingOwnership_output() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipe channels are not supported on Windows")
+        #endif
+        try self.doTestNoDoubleAddOnPipeBootstrapTakingOwnership {
+            $0.takingOwnershipOfDescriptor(output: $1)
+        }
+    }
+
+    func testNoDoubleAddOnPipeBootstrapTakingOwnership_inputOutputSeparate() throws {
+        #if os(Windows)
+        throw XCTSkip("Pipe channels are not supported on Windows")
+        #endif
+        try self.doTestNoDoubleAddOnPipeBootstrapTakingOwnership {
+            $0.takingOwnershipOfDescriptors(input: $1, output: dup($1))
+        }
+    }
+    #endif
+}
+
+private final class AddOnceHandler: ChannelInboundHandler, Sendable {
+    typealias InboundIn = Any
+
+    let added = NIOLockedValueBox(0)
+
+    init() {}
+
+    func handlerAdded(context: ChannelHandlerContext) {
+        self.added.withLockedValue { $0 += 1 }
+    }
 }
 
 private final class WriteStringOnChannelActive: ChannelInboundHandler {
@@ -817,7 +966,7 @@ private final class WriteStringOnChannelActive: ChannelInboundHandler {
     }
 }
 
-private final class MakeSureAutoReadIsOffInChannelInitializer: ChannelInboundHandler {
+private final class MakeSureAutoReadIsOffInChannelInitializer: ChannelInboundHandler, Sendable {
     typealias InboundIn = Channel
 
     func channelActive(context: ChannelHandlerContext) {

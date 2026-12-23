@@ -1,4 +1,4 @@
-[![sswg:graduated|104x20](https://img.shields.io/badge/sswg-graduated-green.svg)](https://github.com/swift-server/sswg/blob/main/process/incubation.md#graduated-level)
+[![sswg:graduated|104x20](https://img.shields.io/badge/sswg-graduated-green.svg)](https://www.swift.org/sswg/incubation-process.html#graduated-level)
 
 # SwiftNIO
 
@@ -11,7 +11,7 @@ It's like [Netty](https://netty.io), but written for Swift.
 
 The SwiftNIO project is split across multiple repositories:
 
-Repository | NIO 2 (Swift 5.7+)
+Repository | NIO 2
 --- | ---
 [https://github.com/apple/swift-nio][repo-nio] <br> SwiftNIO core | `from: "2.0.0"`
 [https://github.com/apple/swift-nio-ssl][repo-nio-ssl] <br> TLS (SSL) support | `from: "2.0.0"`
@@ -19,8 +19,8 @@ Repository | NIO 2 (Swift 5.7+)
 [https://github.com/apple/swift-nio-extras][repo-nio-extras] <br>useful additions around SwiftNIO | `from: "1.0.0"`
 [https://github.com/apple/swift-nio-transport-services][repo-nio-transport-services] <br> first-class support for macOS, iOS, tvOS, and watchOS | `from: "1.0.0"`
 [https://github.com/apple/swift-nio-ssh][repo-nio-ssh] <br> SSH support | `.upToNextMinor(from: "0.2.0")`
-
-NIO 2.29.0 and older support Swift 5.0+, NIO 2.39.0 and older support Swift 5.2+.
+[https://github.com/apple/swift-nio-quic][repo-nio-quic] <br> QUIC support (in active development) | `branch: "main"`
+[https://github.com/apple/swift-nio-http3][repo-nio-http3] <br> HTTP/3 support (in active development) | `branch: "main"`
 
 Within this repository we have a number of products that provide different functionality. This package contains the following products:
 
@@ -34,7 +34,7 @@ Within this repository we have a number of products that provide different funct
 - `NIOHTTP1`. This provides a low-level HTTP/1.1 protocol implementation.
 - `NIOWebSocket`. This provides a low-level WebSocket protocol implementation.
 - `NIOTestUtils`. This provides a number of helpers for testing projects that use SwiftNIO.
-- `NIOFileSystem`. This provides `async` APIs for interacting with the file system.
+- `_NIOFileSystem`. This provides `async` APIs for interacting with the file system.
 
 ### Protocol Implementations
 
@@ -73,10 +73,10 @@ This is the current version of SwiftNIO and will be supported for the foreseeabl
 
 ### Swift Versions
 
-We commit to support the most recently released swift version (currently 5.10) and the last two minor releases before that unless this is impossible to do in one codebase.
-In addition checks are run against the latest beta release (if any) as well as the nightly swift builds and the intent is that these should pass.
+We commit to support the most recently released Swift version and the last two minor releases before that unless this is impossible to do in one codebase.
+In addition checks are run against the latest beta release (if any) as well as the nightly Swift builds and the intent is that these should pass.
 
-The most recent versions of SwiftNIO support Swift 5.9 and newer. The minimum Swift version supported by SwiftNIO releases are detailed below:
+The minimum Swift version supported by SwiftNIO releases are detailed below:
 
 SwiftNIO            | Minimum Swift Version
 --------------------|----------------------
@@ -87,7 +87,11 @@ SwiftNIO            | Minimum Swift Version
 `2.51.0 ..< 2.60.0` | 5.6
 `2.60.0 ..< 2.65.0` | 5.7
 `2.65.0 ..< 2.76.0` | 5.8
-`2.76.0 ...`        | 5.9
+`2.76.0 ..< 2.83.0` | 5.9
+`2.83.0 ..< 2.87.0` | 5.10
+`2.87.0 ..< 2.98.0` | 6.0
+`2.98.0 ..< 2.107.0` | 6.1
+`2.107.0 ...`       | 6.2
 
 ### SwiftNIO 1
 SwiftNIO 1 is considered end of life - it is strongly recommended that you move to a newer version.  The Core NIO team does not actively work on this version.  No new features will be added to this version but PRs which fix bugs or security vulnerabilities will be accepted until the end of May 2022.
@@ -102,6 +106,8 @@ SwiftNIO aims to support all of the platforms where Swift is supported. Currentl
 
 * Ubuntu 18.04+
 * macOS 10.9+, iOS 7+; (macOS 10.14+, iOS 12+, tvOS 12+ or watchOS 6+ with [swift-nio-transport-services][repo-nio-transport-services])
+
+SwiftNIO has experimental support on OpenBSD for all SwiftNIO libraries _except_ for `_NIOFileSystem`, which is not yet supported. You can use all other SwiftNIO libraries on OpenBSD by adding them as dependencies in `Package.swift`.
 
 ### Compatibility
 
@@ -219,7 +225,7 @@ The core SwiftNIO repository will contain a few extremely important protocol imp
 
 ## Documentation
 
- - [API documentation](https://swiftpackageindex.com/apple/swift-nio/main/documentation/nio)
+ - [API documentation](https://swiftpackageindex.com/apple/swift-nio/documentation/nio)
 
 ## Example Usage
 
@@ -296,31 +302,6 @@ If all goes well, you'll see the message echoed back to you.
 To work on SwiftNIO in Xcode, you can just open the `Package.swift`
 file in Xcode and use Xcode's support for SwiftPM Packages.
 
-### An alternative: using `docker-compose`
-
-Alternatively, you may want to develop or test with `docker-compose`.
-
-First make sure you have [Docker](https://www.docker.com/community-edition) installed, next run the following commands:
-
-- `docker-compose -f docker/docker-compose.yaml run test`
-
-  Will create a base image with Swift runtime and other build and test dependencies, compile SwiftNIO and run the unit and integration tests
-
-- `docker-compose -f docker/docker-compose.yaml up echo`
-
-  Will create a base image, compile SwiftNIO, and run a sample `NIOEchoServer` on
-  `localhost:9999`. Test it by `echo Hello SwiftNIO | nc localhost 9999`.
-
-- `docker-compose -f docker/docker-compose.yaml up http`
-
-  Will create a base image, compile SwiftNIO, and run a sample `NIOHTTP1Server` on
-  `localhost:8888`. Test it by `curl http://localhost:8888`
-
-- `docker-compose -f docker/docker-compose.yaml -f docker/docker-compose.2204.57.yaml run test`
-
-  Will create a base image using Ubuntu 22.04 and Swift 5.7, compile SwiftNIO and run the unit and integration tests.  Files exist for other Ubuntu and swift versions in the docker directory.
-
-
 ## Developing SwiftNIO
 
 *Note*: This section is only relevant if you would like to develop SwiftNIO yourself. You can ignore the information here if you just want to use SwiftNIO as a SwiftPM package.
@@ -340,7 +321,7 @@ have a few prerequisites installed on your system.
 
 ### Linux
 
-- Swift 5.7 or newer from [swift.org/download](https://swift.org/download/#releases). We always recommend to use the latest released version.
+- Swift 6.2 or newer from [swift.org/download](https://swift.org/download/#releases). We always recommend to use the latest released version.
 - netcat (for integration tests only)
 - lsof (for integration tests only)
 - shasum (for integration tests only)
@@ -359,39 +340,26 @@ apt-get install -y git curl libatomic1 libxml2 netcat-openbsd lsof perl
 dnf install swift-lang /usr/bin/nc /usr/bin/lsof /usr/bin/shasum
 ```
 
-### Benchmarks
-
-Benchmarks for `swift-nio` are in a separate Swift Package in the `Benchmarks` subfolder of this repository.
-They use the [`package-benchmark`](https://github.com/ordo-one/package-benchmark) plugin.
-Benchmarks depends on the [`jemalloc`](https://jemalloc.net) memory allocation library, which is used by `package-benchmark` to capture memory allocation statistics.
-An installation guide can be found in the [Getting Started article](https://swiftpackageindex.com/ordo-one/package-benchmark/documentation/benchmark/gettingstarted#Installing-Prerequisites-and-Platform-Support) of `package-benchmark`.
-Afterwards you can run the benchmarks from CLI by going to the `Benchmarks` subfolder (e.g. `cd Benchmarks`) and invoking:
-```
-swift package benchmark
-```
-
-For more information please refer to `swift package benchmark --help` or the [documentation of `package-benchmark`](https://swiftpackageindex.com/ordo-one/package-benchmark/documentation/benchmark).
-
-[ch]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/channelhandler
-[c]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/channel
-[chc]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/channelhandlercontext
-[ec]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/nioembedded/embeddedchannel
-[el]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/eventloop
-[eel]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/nioembedded/embeddedeventloop
-[elg]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/eventloopgroup
-[bb]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/bytebuffer
-[elf]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/eventloopfuture
-[elp]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/eventlooppromise
-[cp]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niocore/channelpipeline
-[sbootstrap]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/nioposix/serverbootstrap
-[cbootstrap]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/nioposix/clientbootstrap
-[dbootstrap]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/nioposix/datagrambootstrap
-[mtelg]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/nioposix/multithreadedeventloopgroup
-[nioh1]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niohttp1
-[nioh2]: https://swiftpackageindex.com/apple/swift-nio-http2/main/documentation/niohttp2
-[niows]: https://swiftpackageindex.com/apple/swift-nio/main/documentation/niowebsocket
-[niossl]: https://swiftpackageindex.com/apple/swift-nio-ssl/main/documentation/niossl
-[niossh]: https://swiftpackageindex.com/apple/swift-nio-ssh/main/documentation/niossh
+[ch]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/channelhandler
+[c]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/channel
+[chc]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/channelhandlercontext
+[ec]: https://swiftpackageindex.com/apple/swift-nio/documentation/nioembedded/embeddedchannel
+[el]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/eventloop
+[eel]: https://swiftpackageindex.com/apple/swift-nio/documentation/nioembedded/embeddedeventloop
+[elg]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/eventloopgroup
+[bb]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/bytebuffer
+[elf]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/eventloopfuture
+[elp]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/eventlooppromise
+[cp]: https://swiftpackageindex.com/apple/swift-nio/documentation/niocore/channelpipeline
+[sbootstrap]: https://swiftpackageindex.com/apple/swift-nio/documentation/nioposix/serverbootstrap
+[cbootstrap]: https://swiftpackageindex.com/apple/swift-nio/documentation/nioposix/clientbootstrap
+[dbootstrap]: https://swiftpackageindex.com/apple/swift-nio/documentation/nioposix/datagrambootstrap
+[mtelg]: https://swiftpackageindex.com/apple/swift-nio/documentation/nioposix/multithreadedeventloopgroup
+[nioh1]: https://swiftpackageindex.com/apple/swift-nio/documentation/niohttp1
+[nioh2]: https://swiftpackageindex.com/apple/swift-nio-http2/documentation/niohttp2
+[niows]: https://swiftpackageindex.com/apple/swift-nio/documentation/niowebsocket
+[niossl]: https://swiftpackageindex.com/apple/swift-nio-ssl/documentation/niossl
+[niossh]: https://swiftpackageindex.com/apple/swift-nio-ssh/documentation/niossh
 [pthreads]: https://en.wikipedia.org/wiki/POSIX_Threads
 [kqueue]: https://en.wikipedia.org/wiki/Kqueue
 [epoll]: https://en.wikipedia.org/wiki/Epoll
@@ -401,3 +369,5 @@ For more information please refer to `swift package benchmark --help` or the [do
 [repo-nio-ssl]: https://github.com/apple/swift-nio-ssl
 [repo-nio-transport-services]: https://github.com/apple/swift-nio-transport-services
 [repo-nio-ssh]: https://github.com/apple/swift-nio-ssh
+[repo-nio-quic]: https://github.com/apple/swift-nio-quic
+[repo-nio-http3]: https://github.com/apple/swift-nio-http3

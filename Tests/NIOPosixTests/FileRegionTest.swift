@@ -18,6 +18,11 @@ import XCTest
 @testable import NIOPosix
 
 class FileRegionTest: XCTestCase {
+    override func setUpWithError() throws {
+        #if os(Windows)
+        throw XCTSkip("Sending FileRegions over a socket is not yet supported on Windows")
+        #endif
+    }
 
     func testWriteFileRegion() throws {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
@@ -33,12 +38,20 @@ class FileRegionTest: XCTestCase {
         }
         let bytes = Array(content.utf8)
 
-        let countingHandler = ByteCountingHandler(numBytes: bytes.count, promise: group.next().makePromise())
-
+        let promise = group.next().makePromise(of: ByteBuffer.self)
         let serverChannel = try assertNoThrowWithValue(
             ServerBootstrap(group: group)
                 .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
-                .childChannelInitializer { $0.pipeline.addHandler(countingHandler) }
+                .childChannelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandler(
+                            ByteCountingHandler(
+                                numBytes: bytes.count,
+                                promise: promise
+                            )
+                        )
+                    }
+                }
                 .bind(host: "127.0.0.1", port: 0)
                 .wait()
         )
@@ -80,7 +93,7 @@ class FileRegionTest: XCTestCase {
 
             var buffer = clientChannel.allocator.buffer(capacity: bytes.count)
             buffer.writeBytes(bytes)
-            try countingHandler.assertReceived(buffer: buffer)
+            XCTAssertEqual(try promise.futureResult.wait(), buffer)
         }
     }
 
@@ -90,12 +103,20 @@ class FileRegionTest: XCTestCase {
             XCTAssertNoThrow(try group.syncShutdownGracefully())
         }
 
-        let countingHandler = ByteCountingHandler(numBytes: 0, promise: group.next().makePromise())
-
+        let promise = group.next().makePromise(of: ByteBuffer.self)
         let serverChannel = try assertNoThrowWithValue(
             ServerBootstrap(group: group)
                 .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
-                .childChannelInitializer { $0.pipeline.addHandler(countingHandler) }
+                .childChannelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandler(
+                            ByteCountingHandler(
+                                numBytes: 0,
+                                promise: promise
+                            )
+                        )
+                    }
+                }
                 .bind(host: "127.0.0.1", port: 0)
                 .wait()
         )
@@ -152,12 +173,17 @@ class FileRegionTest: XCTestCase {
         }
         let bytes = Array(content.utf8)
 
-        let countingHandler = ByteCountingHandler(numBytes: bytes.count, promise: group.next().makePromise())
-
+        let promise = group.next().makePromise(of: ByteBuffer.self)
         let serverChannel = try assertNoThrowWithValue(
             ServerBootstrap(group: group)
                 .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
-                .childChannelInitializer { $0.pipeline.addHandler(countingHandler) }
+                .childChannelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandler(
+                            ByteCountingHandler(numBytes: bytes.count, promise: promise)
+                        )
+                    }
+                }
                 .bind(host: "127.0.0.1", port: 0)
                 .wait()
         )
@@ -223,7 +249,7 @@ class FileRegionTest: XCTestCase {
 
             var buffer = clientChannel.allocator.buffer(capacity: bytes.count)
             buffer.writeBytes(bytes)
-            try countingHandler.assertReceived(buffer: buffer)
+            XCTAssertEqual(try promise.futureResult.wait(), buffer)
         }
     }
 
@@ -261,11 +287,11 @@ class FileRegionTest: XCTestCase {
             var fr2Bytes = fr1Bytes
             try fh1.withUnsafeFileDescriptor { fd in
                 let r = try Posix.read(descriptor: fd, pointer: &fr1Bytes, size: 5)
-                XCTAssertEqual(r, IOResult<Int>.processed(5))
+                XCTAssertEqual(r, .processed(5))
             }
             try fh2.withUnsafeFileDescriptor { fd in
                 let r = try Posix.read(descriptor: fd, pointer: &fr2Bytes, size: 5)
-                XCTAssertEqual(r, IOResult<Int>.processed(5))
+                XCTAssertEqual(r, .processed(5))
             }
             defer {
                 // fr2's underlying fd must be closed by us.
