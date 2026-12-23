@@ -94,11 +94,8 @@ SwiftNIO            | Minimum Swift Version
 `2.107.0 ...`       | 6.2
 
 ### SwiftNIO 1
-SwiftNIO 1 is considered end of life - it is strongly recommended that you move to a newer version.  The Core NIO team does not actively work on this version.  No new features will be added to this version but PRs which fix bugs or security vulnerabilities will be accepted until the end of May 2022.
 
-If you have a SwiftNIO 1 application or library that you would like to migrate to SwiftNIO 2, please check out the [migration guide](docs/migration-guide-NIO1-to-NIO2.md) we prepared for you.
-
-The latest released SwiftNIO 1 version supports Swift 4.0, 4.1, 4.2, and 5.0.
+SwiftNIO 1 reached end of life in May 2022 and is no longer maintained. If you are migrating a SwiftNIO 1 application or library to SwiftNIO 2, see the [migration guide archived in SwiftNIO 2.29.0](https://github.com/apple/swift-nio/blob/2.29.0/docs/migration-guide-NIO1-to-NIO2.md) (the last release with Swift 5.0 support and the `_NIO1APIShims` module).
 
 ### Supported Platforms
 

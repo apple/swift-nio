@@ -76,8 +76,7 @@ struct Client {
                 print("Connection(\(number)): Received response (\(inboundData))")
 
                 // We only expect a single response so we can exit here.
-                // Once, we exit out of this loop and the references to the `NIOAsyncChannel` are dropped
-                // the connection is going to close itself.
+                // Exiting the `executeThenClose` closure finishes the outbound writer and closes the channel.
                 break
             }
         }
