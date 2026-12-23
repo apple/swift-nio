@@ -792,9 +792,9 @@ extension Channel {
 /// themselves.
 ///
 /// Keep in mind that `ClientBoostrap` is not `Sendable`, so you cannot share the same
-/// instance across multiple `EventLoop`s or multiple concurrency domains in general. 
+/// instance across multiple `EventLoop`s or multiple concurrency domains in general.
 /// Creating a `ClientBootstrap` is cheap. So instead of arranging synchronization allowing
-/// concurrent code to re-use a single `ClientBootstrap` instance across many tasks, it is often 
+/// concurrent code to re-use a single `ClientBootstrap` instance across many tasks, it is often
 /// easier to create a dedicated instance for each task.
 ///
 /// Example:
