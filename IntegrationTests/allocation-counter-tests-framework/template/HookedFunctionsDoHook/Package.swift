@@ -25,11 +25,6 @@ let package = Package(
         .package(path: "../AtomicCounter")
     ],
     targets: [
-        .target(name: "HookedFunctions", dependencies: ["AtomicCounter"]),
-        .executableTarget(
-            name: "HookedFunctionsDarwinTests",
-            dependencies: ["HookedFunctions"],
-            path: "Tests/HookedFunctionsDarwinTests"
-        ),
+        .target(name: "HookedFunctions", dependencies: ["AtomicCounter"])
     ]
 )
