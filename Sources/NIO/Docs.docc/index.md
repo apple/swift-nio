@@ -28,9 +28,10 @@ SwiftNIO has a number of products that provide different functionality. This pac
 - ``NIO``. This is an umbrella module exporting [NIOCore][module-core], [NIOEmbedded][module-embedded] and [NIOPosix][module-posix].
 - [NIOCore][module-core]. This provides the core abstractions and types for using SwiftNIO (see ["Conceptual Overview"](#Conceptual-Overview) for more details). Most NIO extension projects that provide things like new [`EventLoop`s][el] and [`Channel`s][c] or new protocol implementations should only need to depend on [NIOCore][module-core].
 - [NIOPosix][module-posix]. This provides the primary [`EventLoopGroup`][elg], [`EventLoop`][el], and [`Channel`s][c] for use on POSIX-based systems. This is our high performance core I/O layer. In general, this should only be imported by projects that plan to do some actual I/O, such as high-level protocol implementations or applications.
-- [NIOEmbedded][module-embedded]. This provides [`EmbeddedChannel`][ec] and [`EmbeddedEventLoop`][eel], implementations of the [NIOCore][module-core] abstractions that provide fine-grained control over their execution. These are most often used for testing, but can also be used to drive protocol implementations in a way that is decoupled from networking altogether.
+- [NIOEmbedded][module-embedded]. This provides [`NIOAsyncTestingChannel`][atc], [`NIOAsyncTestingEventLoop`][atel], [`EmbeddedChannel`][ec], and [`EmbeddedEventLoop`][eel] --- in-memory implementations of the [NIOCore][module-core] abstractions that provide fine-grained control over execution. Use these for testing or for driving protocol implementations without network I/O.
 - [NIOConcurrencyHelpers][module-concurrency-helpers]. This provides a few low-level concurrency primitives that are used by NIO implementations, such as locks and atomics.
-- [NIOFoundationCompat][module-foundation-compatibility]. This extends a number of NIO types for better interoperation with Foundation data types. If you are working with Foundation data types such as `Data`, you should import this.
+- [NIOFoundationCompat][module-foundation-compatibility]. This re-exports [NIOFoundationEssentialsCompat][module-foundation-essentials-compatibility] and adds full-Foundation APIs such as `JSONSerialization` and `RunLoop`-based waiting on `EventLoopFuture`.
+- [NIOFoundationEssentialsCompat][module-foundation-essentials-compatibility]. This extends `ByteBuffer` and FoundationEssentials types (`Data`, `UUID`, `String.Encoding`, `JSONEncoder`, and `JSONDecoder`) for interoperability without depending on full Foundation.
 - [NIOTLS][module-tls]. This provides a few common abstraction types for working with multiple TLS implementations. Note that this doesn't provide TLS itself: please investigate [swift-nio-ssl][repo-nio-ssl] and [swift-nio-transport-services][repo-nio-transport-services] for concrete implementations.
 - [NIOHTTP1][module-http1]. This provides a low-level HTTP/1.1 protocol implementation.
 - [NIOWebSocket][module-websocket]. This provides a low-level WebSocket protocol implementation.
@@ -160,6 +161,7 @@ The core SwiftNIO repository includes foundational protocols such as HTTP/1.1, w
 [module-embedded]: ./NIOEmbedded
 [module-concurrency-helpers]: ./NIOConcurrencyHelpers
 [module-foundation-compatibility]: ./NIOFoundationCompat
+[module-foundation-essentials-compatibility]: ./NIOFoundationEssentialsCompat
 [module-http1]: ./NIOHTTP1
 [module-tls]: ./NIOTLS
 [module-websocket]: ./NIOWebSocket
@@ -169,6 +171,8 @@ The core SwiftNIO repository includes foundational protocols such as HTTP/1.1, w
 [ch]: ./NIOCore/ChannelHandler
 [c]: ./NIOCore/Channel
 [chc]: ./NIOCore/ChannelHandlerContext
+[atc]: ./NIOEmbedded/NIOAsyncTestingChannel
+[atel]: ./NIOEmbedded/NIOAsyncTestingEventLoop
 [ec]: ./NIOEmbedded/EmbeddedChannel
 [el]: ./NIOCore/EventLoop
 [eel]: ./NIOEmbedded/EmbeddedEventLoop
