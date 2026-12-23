@@ -309,8 +309,8 @@ extension _ChannelInboundHandler {
     }
 }
 
-/// A `RemovableChannelHandler` is a `ChannelHandler` that can be dynamically removed from a `ChannelPipeline` while
-/// the `Channel` is operating normally.
+/// A channel handler that can be dynamically removed from a channel pipeline while the channel is operating normally.
+///
 /// A `RemovableChannelHandler` is required to remove itself from the `ChannelPipeline` (using
 /// `ChannelHandlerContext.leavePipeline`) as soon as possible.
 ///

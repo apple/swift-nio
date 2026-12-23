@@ -74,14 +74,9 @@ public mutating func writeLengthPrefixed<Strategy: NIOBinaryIntegerEncodingStrat
 ) throws(ErrorType) -> Int
 ```
 
-Users could use the function as follows:
+You can use the function as follows:
 
-```swift
-myBuffer.writeLengthPrefixed(strategy: .quic) { buffer in
-    buffer.writeString("something")
-    buffer.writeSomethingComplex(something)
-}
-```
+@Snippet(path: "swift-nio/Snippets/LengthPrefixedBuffers", slice: "writeComplex")
 
 Writing the implementation of `writeLengthPrefixed` presents a challenge. We need to write the length _before_ the
 data. But we do not know the length until the data is written.
@@ -123,7 +118,7 @@ func writeInteger(
 
 Many strategies will not be able to do anything useful with the additional `reservedCapacity` parameter. For example, in
 ASN1, there is only one possible encoding for a given integer. However, some protocols, such as QUIC, do allow less
-efficient encodings. E.g. it is valid in QUIC to encode the number `6` using 4 bytes, even though it could be encoded
+efficient encodings. For example, in QUIC it is valid to encode the number `6` using 4 bytes, even though it could be encoded
 using just 1. Such encoding strategies need to make a decision here: they can either use the less efficient
 encoding (and therefore use more bytes to encode the integer than would otherwise be necessary), or they can use the
 more efficient encoding (and therefore suffer a performance penalty as the bytes need to be shuffled).

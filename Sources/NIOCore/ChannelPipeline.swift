@@ -2566,8 +2566,8 @@ extension ChannelHandlerContext {
     ///
     /// Newer Swift versions contain a static feature to automatically detect data races which of course can't detect
     /// the only _dynamically_ ``EventLoop`` a ``EventLoopFuture`` callback is running on. ``NIOLoopBound`` can be used
-    /// to prove to the compiler that this is safe and in case it is not, ``NIOLoopBound`` will trap at runtime. This is
-    /// therefore dynamically enforce the correct behavior.
+    /// to prove to the compiler that this is safe and in case it is not, ``NIOLoopBound`` will trap at runtime. This
+    /// therefore dynamically enforces the correct behavior.
     public var loopBound: NIOLoopBound<ChannelHandlerContext> {
         NIOLoopBound(self, eventLoop: self.eventLoop)
     }

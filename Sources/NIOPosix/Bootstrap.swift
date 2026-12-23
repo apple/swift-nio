@@ -282,8 +282,8 @@ public final class ServerBootstrap {
     /// Bind the `ServerSocketChannel` to a UNIX Domain Socket.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     public func bind(unixDomainSocketPath: String, cleanupExistingSocketFile: Bool) -> EventLoopFuture<Channel> {
         if cleanupExistingSocketFile {
@@ -586,8 +586,8 @@ extension ServerBootstrap {
     /// Bind the `ServerSocketChannel` to a UNIX Domain Socket.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     ///   - serverBackPressureStrategy: The back pressure strategy used by the server socket channel.
     ///   - childChannelInitializer: A closure to initialize each accepted child channel. Its result is yielded by the returned
@@ -1794,8 +1794,8 @@ public final class DatagramBootstrap {
     /// Bind the `DatagramChannel` to a UNIX Domain Socket.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     public func bind(unixDomainSocketPath: String, cleanupExistingSocketFile: Bool) -> EventLoopFuture<Channel> {
         if cleanupExistingSocketFile {
@@ -2005,8 +2005,8 @@ extension DatagramBootstrap {
     /// Bind the `DatagramChannel` to the `unixDomainSocketPath`.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     ///   - channelInitializer: A closure to initialize the channel. The return value of this closure is returned from the `connect`
     ///   method.

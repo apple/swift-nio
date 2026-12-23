@@ -533,7 +533,7 @@ enum SelectorStrategy: Sendable {
 /// `registrationID` is used by the event notification backends (kqueue, epoll, ...)
 /// to mark events to allow for filtering of received return values to not be delivered to a
 /// new `Registration` instance that receives the same file descriptor. Ok if it wraps.
-/// Needed for, that is, testWeDoNotDeliverEventsForPreviouslyClosedChannels to succeed.
+/// Needed, for example, for `testWeDoNotDeliverEventsForPreviouslyClosedChannels` to succeed.
 @usableFromInline struct SelectorRegistrationID: Hashable, Sendable {
     @usableFromInline var _rawValue: UInt32
 

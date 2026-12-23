@@ -875,7 +875,7 @@ extension HTTPDecoder: Sendable {}
 
 /// Strategy to use when an HTTPDecoder is removed from a pipeline after an HTTP upgrade was detected.
 public enum RemoveAfterUpgradeStrategy: Sendable {
-    /// Forward all the remaining bytes that are currently buffered in the deccoder to the next handler in the pipeline.
+    /// Forward all the remaining bytes that are currently buffered in the decoder to the next handler in the pipeline.
     case forwardBytes
     /// Fires a `ByteToMessageDecoder.leftoverDataWhenDone` error through the pipeline
     case fireError

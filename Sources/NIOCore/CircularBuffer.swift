@@ -348,8 +348,9 @@ extension CircularBuffer: RandomAccessCollection {
 
 extension CircularBuffer {
 
-    /// Allocates a buffer that can hold up to `initialCapacity` elements and initialize an empty ring backed by
-    /// the buffer. When the ring grows to more than `initialCapacity` elements the buffer will be expanded.
+    /// Allocates a buffer with the specified initial capacity and initializes an empty ring backed by the buffer.
+    ///
+    /// When the ring grows beyond `initialCapacity` elements, the buffer expands automatically.
     @inlinable
     public init(initialCapacity: Int) {
         let capacity = Int(UInt32(initialCapacity).nextPowerOf2())

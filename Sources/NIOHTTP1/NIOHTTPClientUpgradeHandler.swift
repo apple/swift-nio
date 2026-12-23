@@ -83,7 +83,7 @@ public protocol NIOHTTPClientProtocolUpgrader {
 
 /// A client-side channel handler that sends an HTTP upgrade handshake request to perform an HTTP-upgrade.
 /// When the first HTTP request is sent, this handler will add all appropriate headers to perform an upgrade to
-/// the a protocol. It may add headers for a set of protocols in preference order.
+/// a protocol. It may add headers for a set of protocols in preference order.
 /// If the upgrade fails (that is, response is not 101 Switching Protocols), this handler simply
 /// removes itself from the pipeline. If the upgrade is successful, it upgrades the pipeline to the new protocol.
 ///

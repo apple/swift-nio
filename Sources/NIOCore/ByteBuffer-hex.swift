@@ -165,7 +165,7 @@ extension ByteBuffer {
 
     /// Return a `String` of  hexadecimal digits of the readable bytes in the buffer,
     /// analog to `.plain` format but without whitespaces and clips the output to the max length of `maxBytes` bytes.
-    /// This format guarantees not to emmit whitespaces.
+    /// This format guarantees not to emit whitespaces.
     /// If the dump contains more than the `maxBytes` bytes, this function will return the first `maxBytes/2`
     /// and the last `maxBytes/2` of that, replacing the rest with `...`, such as `010203...091112`.
     ///
@@ -330,7 +330,7 @@ extension ByteBuffer {
     /// `hexDump` provides several formats:
     ///   - `.plain` — plain hex dump format with hex bytes separated by spaces, such as `48 65 6c 6c 6f` for `Hello`. This format is compatible with `xxd -r`.
     ///   - `.plain(maxBytes: Int)` — like `.plain`, but clipped to maximum bytes dumped.
-    ///   - `.compact` — plain hexd dump without whitespaces.
+    ///   - `.compact` — plain hex dump without whitespaces.
     ///   - `.compact(maxBytes: Int)` — like `.compact`, but  clipped to maximum bytes dumped.
     ///   - `.detailed` — detailed hex dump format with both hex, and ASCII representation of the bytes. This format is compatible with what `hexdump -C` outputs.
     ///   - `.detailed(maxBytes: Int)` — like `.detailed`, but  clipped to maximum bytes dumped.

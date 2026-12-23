@@ -6,7 +6,7 @@
 > was created in error, and its lack of underscore incorrectly implies API stability. Users who are currently importing
 > `NIOFileSystem` should move to `_NIOFileSystem`.
 >
-> Refer to [`_NIOFilesystem`][_fs-docs] for documentation on the API of this module.
+> Refer to [`_NIOFileSystem`][_fs-docs] for documentation on the API of this module.
 >
 > There is ongoing work in NIO to provide a filesystem library with a stable API.
 

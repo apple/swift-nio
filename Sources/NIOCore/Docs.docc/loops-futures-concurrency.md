@@ -55,7 +55,7 @@ As the event loop only ever executes a single item of work (either an `async` fu
 closures above) at a time, it is a _serial_ executor. It also provides an _isolation domain_: code
 submitted to a given `EventLoop` never runs in parallel with other code submitted to the same loop.
 
-The result here is that a all closures passed into the event loop to do work must be transferred
+The result here is that all closures passed into the event loop to do work must be transferred
 in: they may not be kept hold of outside of the event loop. That means they must be sent using
 the `sending` keyword.
 
@@ -72,7 +72,7 @@ _not_ to queue up a series of ``EventLoop/execute(_:)`` calls. Instead, users ty
 use ``EventLoopFuture``.
 
 ``EventLoopFuture`` has some extensive semantics documented in its API documentation. The
-most important principal for this discussion is that all callbacks added to an
+most important principle for this discussion is that all callbacks added to an
 ``EventLoopFuture`` will execute on the ``EventLoop`` to which that ``EventLoopFuture`` is
 bound. By extension, then, all callbacks added to an ``EventLoopFuture`` execute on the same
 executor (the ``EventLoop``) in the same isolation domain.
@@ -211,7 +211,7 @@ This isolated view can be obtained by calling ``EventLoop/assumeIsolated()``.
 > Warning: ``EventLoop/assumeIsolated()`` supplements compile-time isolation checks with
     runtime ones. This makes it possible to introduce crashes in your code. Please ensure
     that you are 100% confident that the isolation domains align. If you are not sure that
-    the your code is running on the relevant ``EventLoop``, prefer the non-isolated type.
+    your code is running on the relevant ``EventLoop``, prefer the non-isolated type.
 
 > Warning: ``EventLoop/assumeIsolated()`` **must not** be called from a Swift concurrency
     context, either an async method or from within an actor. This is because it uses runtime

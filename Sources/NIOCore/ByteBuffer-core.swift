@@ -770,7 +770,7 @@ public struct ByteBuffer {
     }
 
     /// The current capacity of the underlying storage of this `ByteBuffer`.
-    /// A COW slice of the buffer (for example, readSlice(length: x)) will posses the same storageCapacity as the original
+    /// A COW slice of the buffer (for example, `readSlice(length: x)`) will possess the same `storageCapacity` as the original
     /// buffer until new data is written.
     @inlinable
     public var storageCapacity: Int {
@@ -1352,7 +1352,7 @@ extension ByteBuffer {
     /// Move the reader index forward by `offset` bytes.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialized, ie. have been written before. Also the `readerIndex` must always be less than or equal
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
     ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
     ///   - offset: The number of bytes to move the reader index forward by.
@@ -1369,7 +1369,7 @@ extension ByteBuffer {
     /// Set the reader index to `offset`.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialized, ie. have been written before. Also the `readerIndex` must always be less than or equal
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
     ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
     ///   - offset: The offset in bytes to set the reader index to.
@@ -1386,7 +1386,7 @@ extension ByteBuffer {
     /// Move the writer index forward by `offset` bytes.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialized, ie. have been written before. Also the `readerIndex` must always be less than or equal
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
     ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
     ///   - offset: The number of bytes to move the writer index forward by.
@@ -1403,10 +1403,10 @@ extension ByteBuffer {
     /// Set the writer index to `offset`.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialized, ie. have been written before. Also the `readerIndex` must always be less than or equal
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
     ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
-    ///   - offset: The offset in bytes to set the reader index to.
+    ///   - offset: The offset in bytes to set the writer index to.
     @inlinable
     public mutating func moveWriterIndex(to offset: Int) {
         let newIndex = _toIndex(offset)

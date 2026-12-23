@@ -14,7 +14,7 @@ to a set of protocols for creating other file system implementations.
   cloned if possible.
 - _Features may be disabled on some systems._ One example is extended attributes.
 - _Some types have platform specific representations._ These include the following:
-  - File paths on Apple platforms and Linux (e.g. `"/Users/hal9000/"`) are different to paths on
+  - File paths on Apple platforms and Linux (for example, `"/Users/hal9000/"`) are different from paths on
     Windows (`"C:\Users\hal9000"`).
   - Information about files is different on different platforms. See ``FileInfo`` for further
     details.
@@ -68,7 +68,7 @@ In depth documentation can be found in the following sections.
 
 ### Creating a File System
 
-Custom file system's can be created by implementing ``FileSystemProtocol`` which depends on a number
+Custom file systems can be created by implementing ``FileSystemProtocol`` which depends on a number
 of other protocols. These include the following:
 
 - ``FileSystemProtocol``

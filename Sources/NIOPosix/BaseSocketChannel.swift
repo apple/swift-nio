@@ -589,7 +589,7 @@ class BaseSocketChannel<SocketType: BaseSocketProtocol>: SelectableChannel, Chan
     /// This method can be called re-entrantly but it will return immediately because the first call is responsible
     /// for sending all flushed writes, even the ones that are accumulated while `flushNow()` is running.
     ///
-    /// - Returns: If this socket should be registered for write notifications. Ie. `IONotificationState.register` if
+    /// - Returns: Whether this socket should be registered for write notifications — that is, `IONotificationState.register` if
     ///            _not_ all data could be written, so notifications are necessary; and `IONotificationState.unregister`
     ///             if everything was written and we don't need to be notified about writability at the moment.
     func flushNow() -> IONotificationState {

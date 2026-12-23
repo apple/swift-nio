@@ -183,7 +183,7 @@ such as ``EventLoopGroup/shutdownGracefully()`` in place of
 > Warning: ``EventLoopFuture/get()`` does not support task cancellation. If you
 > need to return promptly on cancellation, use
 > ``EventLoopFuture/getAbandoningOnCancel()``. It throws `CancellationError`
-> when the `Task` is canceled; however, it merely _abandons_ the future --- the
+> when the `Task` is canceled; however, it merely _abandons_ the future — the
 > operation backing the future is likely still ongoing, and if completion races
 > with cancellation, the future's result or error may be returned instead of
 > `CancellationError`. Any backing ``EventLoopPromise`` that you created must

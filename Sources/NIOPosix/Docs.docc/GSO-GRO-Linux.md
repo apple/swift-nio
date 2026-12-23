@@ -34,29 +34,7 @@ The per-message GSO API allows you to specify segmentation parameters for each d
 
 To use per-message GSO, set the `segmentSize` field in `AddressedEnvelope.Metadata` when writing datagrams:
 
-```swift
-import NIOCore
-import NIOPosix
-
-// Create a large buffer to send (10 segments of 1000 bytes each)
-let segmentSize = 1000
-let segmentCount = 10
-var largeBuffer = channel.allocator.buffer(capacity: segmentSize * segmentCount)
-largeBuffer.writeRepeatingByte(1, count: segmentSize * segmentCount)
-
-// Write with per-message GSO metadata
-let envelope = AddressedEnvelope(
-    remoteAddress: destinationAddress,
-    data: largeBuffer,
-    metadata: .init(
-        ecnState: .transportNotCapable,
-        packetInfo: nil,
-        segmentSize: segmentSize  // Enable GSO with 1000-byte segments
-    )
-)
-
-try await channel.writeAndFlush(envelope)
-```
+@Snippet(path: "swift-nio/Snippets/GSOAndGRO", slice: "enableGSO")
 
 The kernel will automatically split `largeBuffer` into 10 separate UDP datagrams of 1000 bytes each.
 
@@ -64,24 +42,7 @@ The kernel will automatically split `largeBuffer` into 10 separate UDP datagrams
 
 You can freely mix writes with and without per-message GSO on the same channel:
 
-```swift
-// Write with GSO
-let gsoEnvelope = AddressedEnvelope(
-    remoteAddress: destinationAddress,
-    data: largeBuffer,
-    metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: 1000)
-)
-
-// Write without GSO (normal datagram)
-let normalEnvelope = AddressedEnvelope(
-    remoteAddress: destinationAddress,
-    data: smallBuffer
-)
-
-let write1 = channel.write(gsoEnvelope)
-let write2 = channel.write(normalEnvelope)
-channel.flush()
-```
+@Snippet(path: "swift-nio/Snippets/GSOAndGRO", slice: "mixWrites")
 
 ## Per-Message GRO
 
@@ -95,41 +56,13 @@ To enable per-message GRO segment size reporting, you must:
 2. Enable per-message segment size reporting using `ChannelOptions.datagramReceiveSegmentSize`
 3. Configure an appropriate receive buffer allocator to accommodate aggregated datagrams
 
-```swift
-import NIOCore
-import NIOPosix
-
-// Enable GRO on the channel
-try await channel.setOption(.datagramReceiveOffload, value: true)
-
-// Enable per-message segment size reporting
-try await channel.setOption(.datagramReceiveSegmentSize, value: true)
-
-// Configure a larger receive buffer to accommodate aggregated datagrams
-let largeBufferAllocator = FixedSizeRecvByteBufferAllocator(capacity: 65536)
-try await channel.setOption(.recvAllocator, value: largeBufferAllocator)
-```
+@Snippet(path: "swift-nio/Snippets/GSOAndGRO", slice: "enableGRO")
 
 ### Reading Segment Size from Received Datagrams
 
 When you receive an aggregated datagram, the `segmentSize` field in the metadata contains the original segment size:
 
-```swift
-// In your channel handler
-func channelRead(context: ChannelHandlerContext, data: NIOAny) {
-    let envelope = self.unwrapInboundIn(data)
-
-    // Check if this is an aggregated datagram
-    if let segmentSize = envelope.metadata?.segmentSize {
-        print("Received aggregated datagram:")
-        print("  Total size: \(envelope.data.readableBytes) bytes")
-        print("  Original segment size: \(segmentSize) bytes")
-        print("  Approximate segment count: \(envelope.data.readableBytes / segmentSize)")
-    } else {
-        print("Received normal datagram: \(envelope.data.readableBytes) bytes")
-    }
-}
-```
+@Snippet(path: "swift-nio/Snippets/GSOAndGRO", slice: "readSegmentSize")
 
 ### Buffer Allocator Considerations
 
@@ -159,25 +92,9 @@ Per-message GSO and GRO are supported only on Linux. Using them on other platfor
 
 ### Detect runtime support
 
-Check for GSO and GRO support at runtime using the `System` APIs:
+Check for GSO and GRO support at runtime using the `System` APIs from `NIOCore`:
 
-```swift
-import NIOPosix
-
-if System.supportsUDPSegmentationOffload {
-    print("GSO is supported on this platform")
-    // Use per-message GSO
-} else {
-    print("GSO is not supported, falling back to normal writes")
-}
-
-if System.supportsUDPReceiveOffload {
-    print("GRO is supported on this platform")
-    // Enable per-message GRO
-} else {
-    print("GRO is not supported")
-}
-```
+@Snippet(path: "swift-nio/Snippets/GSOAndGRO", slice: "runtimeSupport")
 
 ### Error handling
 

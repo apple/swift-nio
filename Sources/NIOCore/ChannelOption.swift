@@ -12,7 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-/// A configuration option that can be set on a `Channel` to configure different behavior.
+/// A configuration option that customizes channel behavior.
 public protocol ChannelOption: Equatable, _NIOPreconcurrencySendable {
     /// The type of the `ChannelOption`'s value.
     associatedtype Value: Sendable
@@ -104,7 +104,7 @@ extension ChannelOptions {
             /// Create a new `SocketOption`.
             ///
             /// - Parameters:
-            ///   - level: The level for the option as defined in `man setsockopt`, for example, SO_SOCKET.
+            ///   - level: The level for the option as defined in `man setsockopt`, for example, `SOL_SOCKET`.
             ///   - name: The name of the option as defined in `man setsockopt`, for example, `SO_REUSEADDR`.
             public init(level: SocketOptionLevel, name: SocketOptionName) {
                 self.optionLevel = NIOBSDSocket.OptionLevel(rawValue: CInt(level))
@@ -115,7 +115,7 @@ extension ChannelOptions {
             /// Create a new `SocketOption`.
             ///
             /// - Parameters:
-            ///   - level: The level for the option as defined in `man setsockopt`, for example, SO_SOCKET.
+            ///   - level: The level for the option as defined in `man setsockopt`, for example, `SOL_SOCKET`.
             ///   - name: The name of the option as defined in `man setsockopt`, for example, `SO_REUSEADDR`.
             public init(level: NIOBSDSocket.OptionLevel, name: NIOBSDSocket.Option) {
                 self.optionLevel = level
