@@ -3,7 +3,7 @@
 ##
 ## This source file is part of the SwiftNIO open source project
 ##
-## Copyright (c) 2017-2025 Apple Inc. and the SwiftNIO project authors
+## Copyright (c) 2017-2026 Apple Inc. and the SwiftNIO project authors
 ## Licensed under Apache License v2.0
 ##
 ## See LICENSE.txt for license information
@@ -93,6 +93,7 @@ for f in *.{c,h}; do
         -e 's/\b\(llhttp_set_lenient_optional_crlf_after_chunk\)/c_nio_\1/g' \
         -e 's/\b\(llhttp_set_lenient_optional_lf_after_cr\)/c_nio_\1/g' \
         -e 's/\b\(llhttp_set_lenient_transfer_encoding\)/c_nio_\1/g' \
+        -e 's/\b\(llhttp_set_lenient_header_value_relaxed\)/c_nio_\1/g' \
         -e 's/\b\(llhttp_set_lenient_version\)/c_nio_\1/g' \
         -e 's/\b\(llhttp_settings_init\)/c_nio_\1/g' \
         -e 's/\b\(llhttp_should_keep_alive\)/c_nio_\1/g' \
@@ -140,6 +141,25 @@ index 071e828c6..1e5d99cec 100644
  
  typedef struct c_nio_llhttp__internal_s c_nio_llhttp__internal_t;
  struct c_nio_llhttp__internal_s {
+EOF
+
+patch -p1 -V none << 'EOF'
+diff --git a/include/c_nio_llhttp.h b/include/c_nio_llhttp.h
+index 1e5d99ce..39cf110a 100644
+--- a/include/c_nio_llhttp.h
++++ b/include/c_nio_llhttp.h
+@@ -553,10 +553,10 @@ typedef enum llhttp_status llhttp_status_t;
+ 
+ #ifndef INCLUDE_LLHTTP_API_H_
+ #define INCLUDE_LLHTTP_API_H_
++#include <stddef.h>
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+-#include <stddef.h>
+ 
+ #if defined(__wasm__)
+ #define LLHTTP_EXPORT __attribute__((visibility("default")))
 EOF
 
 rm -rf "$compiletmp"

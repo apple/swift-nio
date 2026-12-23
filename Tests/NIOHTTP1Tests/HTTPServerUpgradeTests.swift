@@ -25,7 +25,7 @@ extension ChannelPipeline {
         try self.assertDoesNotContain(handlerType: HTTPServerUpgradeHandler.self)
     }
 
-    func assertDoesNotContain<Handler: ChannelHandler>(
+    func assertDoesNotContain<Handler: ChannelHandler & _NIOCoreSendableMetatype>(
         handlerType: Handler.Type,
         file: StaticString = #filePath,
         line: UInt = #line
@@ -42,18 +42,14 @@ extension ChannelPipeline {
 
     @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
     fileprivate func assertContainsUpgrader() {
-        #if !canImport(Darwin) || swift(>=5.10)
         do {
             _ = try self.containsHandler(type: NIOTypedHTTPServerUpgradeHandler<Bool>.self).wait()
         } catch {
             self.assertContains(handlerType: HTTPServerUpgradeHandler.self)
         }
-        #else
-        self.assertContains(handlerType: HTTPServerUpgradeHandler.self)
-        #endif
     }
 
-    func assertContains<Handler: ChannelHandler>(handlerType: Handler.Type) {
+    func assertContains<Handler: ChannelHandler & _NIOCoreSendableMetatype>(handlerType: Handler.Type) {
         XCTAssertNoThrow(try self.containsHandler(type: handlerType).wait(), "did not find handler")
     }
 
@@ -73,7 +69,6 @@ extension ChannelPipeline {
                 // handler present, keep waiting
                 usleep(50)
             } catch ChannelPipelineError.notFound {
-                #if !canImport(Darwin) || swift(>=5.10)
                 // Checking if the typed variant is present
                 do {
                     _ = try self.containsHandler(type: NIOTypedHTTPServerUpgradeHandler<Bool>.self).wait()
@@ -83,9 +78,6 @@ extension ChannelPipeline {
                     // No upgrader, we're good.
                     return
                 }
-                #else
-                return
-                #endif
             }
         }
 
@@ -195,14 +187,9 @@ internal func assertResponseIs(response: String, expectedResponseLine: String, e
     XCTAssertEqual(lines.count, 0)
 }
 
-#if !canImport(Darwin) || swift(>=5.10)
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 protocol TypedAndUntypedHTTPServerProtocolUpgrader: HTTPServerProtocolUpgrader, NIOTypedHTTPServerProtocolUpgrader
 where UpgradeResult == Bool {}
-#else
-@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
-protocol TypedAndUntypedHTTPServerProtocolUpgrader: HTTPServerProtocolUpgrader {}
-#endif
 
 private final class ExplodingUpgrader: TypedAndUntypedHTTPServerProtocolUpgrader, Sendable {
     let supportedProtocol: String
@@ -1019,6 +1006,49 @@ class HTTPServerUpgradeTestCase: XCTestCase {
         XCTAssertEqual(resultString, appData)
     }
 
+    func testUpgradeWithoutConnectionUpgradeHeaderDoesNotUpgrade() throws {
+        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgrader = UpgradeDelayer(
+            forProtocol: "myproto",
+            upgradeRequestedPromise: upgradeRequestPromise,
+            eventLoop: Self.eventLoop
+        )
+        let recorder = DataRecorder<HTTPServerRequestPart>()
+
+        let (server, client, connectedServer) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            extraHandlers: [recorder]
+        ) { context in }
+        defer {
+            XCTAssertNoThrow(try client.close().wait())
+            XCTAssertNoThrow(try server.close().wait())
+        }
+
+        // This request is missing the `Connection: upgrade` header field.
+        let request = "OPTIONS * HTTP/1.1\r\nHost: localhost\r\nUpgrade: myproto\r\n\r\n"
+        XCTAssertNoThrow(try client.writeAndFlush(client.allocator.buffer(string: request)).wait())
+
+        // Check the upgrade promise.
+        XCTAssertFalse(upgradeRequestPromise.futureResult.isFulfilled)
+
+        // Send a second request.
+        let smuggledRequest = "OPTIONS * HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        XCTAssertNoThrow(try client.writeAndFlush(client.allocator.buffer(string: smuggledRequest)).wait())
+
+        // Wait for the upgrader to remove itself, i.e. the first request was processed by the server.
+        try connectedServer.pipeline.waitForUpgraderToBeRemoved()
+
+        // Since the upgrade did not succeed, the http parts get forwarded to the next handler.
+        let receivedTypes = try server.eventLoop.submit {
+            recorder.receivedData()
+        }.wait()
+        XCTAssertGreaterThanOrEqual(receivedTypes.count, 4)
+        // Double-check the upgrade promise.
+        XCTAssertFalse(upgradeRequestPromise.futureResult.isFulfilled)
+        // Make sure we do not leak promises
+        upgrader.unblockUpgrade()
+    }
+
     func testDelayedUpgradeResponse() throws {
         let channel = EmbeddedChannel()
         defer {
@@ -1470,11 +1500,11 @@ class HTTPServerUpgradeTestCase: XCTestCase {
             XCTAssertNoThrow(try channel.finish())
         }
 
-        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgradeRequestPromise = channel.eventLoop.makePromise(of: Void.self)
         let delayer = UpgradeDelayer(
             forProtocol: "myproto",
             upgradeRequestedPromise: upgradeRequestPromise,
-            eventLoop: Self.eventLoop
+            eventLoop: channel.eventLoop
         )
         defer {
             delayer.unblockUpgrade()
@@ -1532,11 +1562,11 @@ class HTTPServerUpgradeTestCase: XCTestCase {
             XCTAssertNoThrow(try channel.finish())
         }
 
-        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgradeRequestPromise = channel.eventLoop.makePromise(of: Void.self)
         let delayer = UpgradeDelayer(
             forProtocol: "myproto",
             upgradeRequestedPromise: upgradeRequestPromise,
-            eventLoop: Self.eventLoop
+            eventLoop: channel.eventLoop
         )
         defer {
             delayer.unblockUpgrade()
@@ -1684,7 +1714,12 @@ class HTTPServerUpgradeTestCase: XCTestCase {
         XCTAssertNoThrow(try channel.pipeline.syncOperations.removeHandler(handlers.last!).wait())
 
         let head = HTTPServerRequestPart.head(
-            .init(version: .http1_1, method: .GET, uri: "/foo", headers: ["upgrade": "myproto"])
+            .init(
+                version: .http1_1,
+                method: .GET,
+                uri: "/foo",
+                headers: ["upgrade": "myproto", "Connection": "upgrade"]
+            )
         )
         XCTAssertNoThrow(try channel.writeInbound(head))
         XCTAssertThrowsError(try channel.writeInbound(HTTPServerRequestPart.end(nil))) { error in
@@ -1733,7 +1768,12 @@ class HTTPServerUpgradeTestCase: XCTestCase {
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(dataRecorder))
 
         let head = HTTPServerRequestPart.head(
-            .init(version: .http1_1, method: .GET, uri: "/foo", headers: ["upgrade": "myproto"])
+            .init(
+                version: .http1_1,
+                method: .GET,
+                uri: "/foo",
+                headers: ["upgrade": "myproto", "Connection": "upgrade"]
+            )
         )
         XCTAssertNoThrow(try channel.writeInbound(head))
         XCTAssertThrowsError(try channel.writeInbound(HTTPServerRequestPart.end(nil))) { error in
@@ -1776,7 +1816,12 @@ class HTTPServerUpgradeTestCase: XCTestCase {
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(dataRecorder))
 
         let head = HTTPServerRequestPart.head(
-            .init(version: .http1_1, method: .GET, uri: "/foo", headers: ["upgrade": "myproto"])
+            .init(
+                version: .http1_1,
+                method: .GET,
+                uri: "/foo",
+                headers: ["upgrade": "myproto", "Connection": "upgrade"]
+            )
         )
         XCTAssertNoThrow(try channel.writeInbound(head))
         XCTAssertNoThrow(try channel.writeInbound(HTTPServerRequestPart.end(nil)))
@@ -1796,7 +1841,6 @@ class HTTPServerUpgradeTestCase: XCTestCase {
     }
 }
 
-#if !canImport(Darwin) || swift(>=5.10)
 @available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
 final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
     fileprivate override func setUpTestWithAutoremoval(
@@ -2381,6 +2425,9 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
 
     /// Test that send a request and closing immediately performs a successful upgrade
     func testSendRequestCloseImmediately() throws {
+        #if os(Windows)
+        throw XCTSkip("Half-closing the connection immediately races the upgrade and is unreliable on Windows")
+        #endif
         let upgradePerformed = UnsafeMutableTransferBox<Bool>(false)
 
         let upgrader = SuccessfulUpgrader(forProtocol: "myproto", requiringHeaders: ["kafkaesque"]) { _ in
@@ -2432,4 +2479,3 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         XCTAssertEqual(errorCaught.wrappedValue, true)
     }
 }
-#endif

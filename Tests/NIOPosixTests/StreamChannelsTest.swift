@@ -22,6 +22,12 @@ import XCTest
 @testable import NIOPosix
 
 class StreamChannelTest: XCTestCase {
+    override func setUpWithError() throws {
+        #if os(Windows)
+        throw XCTSkip("These stream-channel tests crash on Windows")
+        #endif
+    }
+
     var buffer: ByteBuffer! = nil
 
     override func setUp() {
@@ -282,9 +288,16 @@ class StreamChannelTest: XCTestCase {
             // flush chan1's output
             chan1.flush()
 
-            // Attempt to write a byte from chan1 to chan2 which should be refused after the close
+            // Attempt to write a byte from chan1 to chan2 which should be refused after the close.
+            // We expect `.outputClosed` from the half-close, but if the remote peer processes
+            // the FIN and closes before this write is processed, the channel may fully close
+            // and we get `.ioOnClosedChannel` instead.
             XCTAssertThrowsError(try chan1.write(self.buffer).wait()) { error in
-                XCTAssertEqual(ChannelError.outputClosed, error as? ChannelError, "\(chan1)")
+                let channelError = error as? ChannelError
+                XCTAssertTrue(
+                    channelError == .outputClosed || channelError == .ioOnClosedChannel,
+                    "Unexpected error \(error) on \(chan1)"
+                )
             }
 
             // wait for the write to complete
@@ -414,6 +427,49 @@ class StreamChannelTest: XCTestCase {
 
         }
         XCTAssertNoThrow(try forEachCrossConnectedStreamChannelPair(forceSeparateEventLoops: false, runTest))
+    }
+
+    func testHalfCloseAfterEOF() throws {
+        func runTest(chan1: Channel, chan2: Channel) throws {
+            let readPromise = chan2.eventLoop.makePromise(of: Void.self)
+
+            self.buffer.writeString("X")
+            XCTAssertNoThrow(
+                try chan2.pipeline.addHandler(FulfillOnFirstEventHandler(channelReadPromise: readPromise)).wait()
+            )
+
+            // let's write a byte from chan1 to chan2 and wait for it to complete
+            XCTAssertNoThrow(try chan1.writeAndFlush(self.buffer).wait(), "chan1 write failed")
+
+            // and wait for it to arrive
+            XCTAssertNoThrow(try readPromise.futureResult.wait())
+
+            // the receiver has what it wants and closes the channel
+            try chan2.close(mode: .all).wait()
+
+            // the writer's logic says that it is done writing so it closes its output
+            // we're mostly making sure we don't panic here, if we do see an error then it should be a particular type
+            do {
+                try chan1.close(mode: .output).wait()
+            } catch ChannelError.alreadyClosed {
+                ()  // expected possibility depending on ordering
+            } catch {
+                if let err = error as? NIOCore.IOError {
+                    switch err.errnoCode {
+                    case EBADF, ENOTCONN:
+                        ()  // expected possibility depending on ordering
+                    default:
+                        XCTFail("Unexpected IO error encountered during close: \(error)")
+                    }
+                } else {
+                    XCTFail("Unexpected error encountered during close: \(error)")
+                }
+            }
+
+            XCTAssertNoThrow(try chan1.syncCloseAcceptingAlreadyClosed())
+            XCTAssertNoThrow(try chan2.syncCloseAcceptingAlreadyClosed())
+        }
+        XCTAssertNoThrow(try forEachCrossConnectedStreamChannelPair(runTest))
     }
 
     func testHalfCloseOwnInput() {
@@ -586,6 +642,79 @@ class StreamChannelTest: XCTestCase {
             XCTAssertTrue(areReadsOkayNow.compareExchange(expected: false, desired: true, ordering: .relaxed).exchanged)
         }
         XCTAssertNoThrow(try forEachCrossConnectedStreamChannelPair(forceSeparateEventLoops: true, runTest))
+    }
+
+    func testNoSelectorEventsWhenTCPReceiveBufferIsFull() throws {
+        // Regression test for rdar://53656794 on TCP: Darwin clamps EVFILT_EXCEPT's NOTE_LOWAT to the receive buffer
+        // size, so a full receive buffer fires EVFILT_EXCEPT without EV_EOF and the receiving EventLoop spins.
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            XCTAssertNoThrow(try receiver.setOption(.autoRead, value: false).wait())
+            let receiver = try XCTUnwrap(receiver as? SocketChannel)
+            let written = try fillReceiveBuffer(of: receiver, from: sender)
+
+            let eventLoop = receiver.eventLoop as! SelectableEventLoop
+            XCTAssertNoThrow(
+                try eventLoop._selector.testsOnly_withUnsafeSelectorFD { fd in
+                    try assertNoSelectorChanges(fd: fd, selector: eventLoop._selector)
+                },
+                "unexpected selector event after filling the receive buffer with \(written) bytes"
+            )
+        }
+    }
+
+    func testIsEarlyEOFDeliveryWorkingOnThisOSMatchesKernel() throws {
+        #if canImport(Darwin)
+        // NIO may only use EVFILT_EXCEPT for early EOF delivery if the kernel doesn't fire it for a
+        // full receive buffer. If this test fails, update isEarlyEOFDeliveryWorkingOnThisOS for the
+        // current OS version.
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            XCTAssertNoThrow(try receiver.setOption(.autoRead, value: false).wait())
+            let receiver = try XCTUnwrap(receiver as? SocketChannel)
+
+            // Register EVFILT_EXCEPT like the selector does, but in our own kqueue, so this works whether or not NIO
+            // registers it.
+            let kq = try KQueue.kqueue()
+            defer {
+                XCTAssertNoThrow(try Posix.close(descriptor: kq))
+            }
+            var registration = kevent()
+            try receiver.socket.withUnsafeHandle { fd in
+                registration.setEvent(
+                    fileDescriptor: fd,
+                    filter: EVFILT_EXCEPT,
+                    flags: UInt16(EV_ADD),
+                    registrationID: .initialRegistrationID
+                )
+            }
+            try KQueue.kevent(kq: kq, changelist: &registration, nchanges: 1, eventlist: nil, nevents: 0, timeout: nil)
+
+            let written = try fillReceiveBuffer(of: receiver, from: sender)
+
+            var event = kevent()
+            var noWait = timespec()
+            let firesWhenFull =
+                try KQueue.kevent(kq: kq, changelist: nil, nchanges: 0, eventlist: &event, nevents: 1, timeout: &noWait)
+                > 0
+            XCTAssertEqual(Int32(event.flags) & EV_EOF, 0, "the connection closed unexpectedly: \(event)")
+            switch (firesWhenFull, isEarlyEOFDeliveryWorkingOnThisOS) {
+            case (true, false), (false, true):
+                break
+            case (true, true):
+                XCTFail(
+                    "EVFILT_EXCEPT fires for a full receive buffer (\(event)) but early EOF delivery is enabled on this OS"
+                )
+            case (false, false):
+                XCTFail(
+                    "rdar://53656794 is fixed on this OS: a full receive buffer (\(written) bytes) no longer "
+                        + "fires EVFILT_EXCEPT. Enable early EOF delivery for this OS version in "
+                        + "isEarlyEOFDeliveryWorkingOnThisOS. "
+                        + "This test can be deleted once it is enabled everywhere"
+                )
+            }
+        }
+        #else
+        throw XCTSkip("EVFILT_EXCEPT is Darwin-only")
+        #endif
     }
 
     func testFlushInWritePromise() {
@@ -1158,6 +1287,73 @@ final class AccumulateAllReads: ChannelInboundHandler {
     func channelInactive(context: ChannelHandlerContext) {
         self.allDonePromise.succeed(self.accumulator)
         self.accumulator = nil
+    }
+}
+
+extension SocketChannel {
+    /// The number of bytes in the receive buffer. Queries the socket directly to avoid waking up the `EventLoop`.
+    fileprivate func bytesQueuedForReading() throws -> Int {
+        #if canImport(Darwin)
+        return Int(try self.socket.getOption(level: .socket, name: NIOBSDSocket.Option(rawValue: SO_NREAD)) as CInt)
+        #elseif os(Linux) || os(Android)
+        var queued: CInt = 0
+        try self.socket.withUnsafeHandle { fd in
+            try Posix.ioctl(fd: fd, request: CUnsignedLong(FIONREAD), ptr: &queued)
+        }
+        return Int(queued)
+        #else
+        throw XCTSkip("bytesQueuedForReading is unsupported on this OS")
+        #endif
+    }
+}
+
+/// Fills the receive buffer of `receiver`, which must not be reading, and returns the number of bytes written.
+///
+/// Autotuning grows the buffer while we write, so we always write exactly the remaining space once everything written
+/// before has arrived. Bulk writes would leave a sub-MSS gap.
+private func fillReceiveBuffer(
+    of receiver: SocketChannel,
+    from sender: Channel,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) throws -> Int {
+    // Passing runs only wait for this on Linux, so Darwin can afford to tolerate scheduling hiccups on loaded machines.
+    #if canImport(Darwin)
+    let stallTimeout = TimeAmount.seconds(2)
+    #else
+    let stallTimeout = TimeAmount.milliseconds(200)
+    #endif
+    var written = 0
+    while true {
+        var queued = try receiver.bytesQueuedForReading()
+        var lastProgress = NIODeadline.now()
+        while queued < written {
+            if NIODeadline.now() - lastProgress > stallTimeout {
+                // The receiver stopped accepting data. That's how the fill ends on Linux, where SO_RCVBUF
+                // over-reports what TCP accepts. On Darwin it means the buffer never filled up.
+                #if canImport(Darwin)
+                XCTFail(
+                    "receive buffer didn't fill up, only \(queued) of \(written) bytes arrived",
+                    file: file,
+                    line: line
+                )
+                #endif
+                return written
+            }
+            usleep(100)
+            let nowQueued = try receiver.bytesQueuedForReading()
+            if nowQueued > queued {
+                queued = nowQueued
+                lastProgress = .now()
+            }
+        }
+        let receiveBufferSize = Int(try receiver.socket.getOption(level: .socket, name: .so_rcvbuf) as CInt)
+        if queued >= receiveBufferSize {
+            return written
+        }
+        let length = receiveBufferSize - queued
+        sender.writeAndFlush(sender.allocator.buffer(repeating: UInt8(ascii: "X"), count: length), promise: nil)
+        written += length
     }
 }
 

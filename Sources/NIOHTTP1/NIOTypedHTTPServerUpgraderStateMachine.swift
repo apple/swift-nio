@@ -11,7 +11,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 //===----------------------------------------------------------------------===//
-#if !canImport(Darwin) || swift(>=5.10)
 import DequeModule
 import NIOCore
 
@@ -168,8 +167,10 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
             }
 
             // Ok, we have a HTTP head. Check if it's an upgrade.
-            let requestedProtocols = head.headers[canonicalForm: "upgrade"].map(String.init)
-            guard requestedProtocols.count > 0 else {
+            guard
+                let requestedProtocols = head.headers.upgradeProtocols(),
+                requestedProtocols.count > 0
+            else {
                 // We have to buffer now since we got the request head but are not upgrading.
                 // The user is configuring the HTTP pipeline now.
                 var buffer = Deque<State.BufferedState>()
@@ -188,7 +189,7 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
 
             return .findUpgrader(
                 head: head,
-                requestedProtocols: requestedProtocols,
+                requestedProtocols: requestedProtocols.map(String.init),
                 allHeaderNames: allHeaderNames,
                 connectionHeader: connectionHeader
             )
@@ -361,7 +362,11 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
                 }
             }
 
-        case .upgrading, .unbuffering, .finished:
+        case .finished:
+            // Connection was closed before we found an upgrader
+            return nil
+
+        case .upgrading, .unbuffering:
             fatalError("Internal inconsistency in HTTPServerUpgradeStateMachine")
 
         case .modifying:
@@ -457,4 +462,3 @@ struct NIOTypedHTTPServerUpgraderStateMachine<UpgradeResult> {
     }
 
 }
-#endif

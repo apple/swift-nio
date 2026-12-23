@@ -109,7 +109,8 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
     ) throws {
         channel.eventLoop.preconditionInEventLoop()
         self.channel = channel
-        (self._inbound, self._outbound) = try channel._syncAddAsyncHandlers(
+        (self._inbound, self._outbound) = try Self._syncAddAsyncHandlers(
+            to: channel,
             backPressureStrategy: configuration.backPressureStrategy,
             isOutboundHalfClosureEnabled: configuration.isOutboundHalfClosureEnabled,
             closeOnDeinit: false
@@ -133,7 +134,8 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
     ) throws where Outbound == Never {
         channel.eventLoop.preconditionInEventLoop()
         self.channel = channel
-        (self._inbound, self._outbound) = try channel._syncAddAsyncHandlers(
+        (self._inbound, self._outbound) = try Self._syncAddAsyncHandlers(
+            to: channel,
             backPressureStrategy: configuration.backPressureStrategy,
             isOutboundHalfClosureEnabled: configuration.isOutboundHalfClosureEnabled,
             closeOnDeinit: false
@@ -163,7 +165,8 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
     ) throws {
         channel.eventLoop.preconditionInEventLoop()
         self.channel = channel
-        (self._inbound, self._outbound) = try channel._syncAddAsyncHandlers(
+        (self._inbound, self._outbound) = try Self._syncAddAsyncHandlers(
+            to: channel,
             backPressureStrategy: configuration.backPressureStrategy,
             isOutboundHalfClosureEnabled: configuration.isOutboundHalfClosureEnabled,
             closeOnDeinit: true
@@ -193,7 +196,8 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
     ) throws where Outbound == Never {
         channel.eventLoop.preconditionInEventLoop()
         self.channel = channel
-        (self._inbound, self._outbound) = try channel._syncAddAsyncHandlers(
+        (self._inbound, self._outbound) = try Self._syncAddAsyncHandlers(
+            to: channel,
             backPressureStrategy: configuration.backPressureStrategy,
             isOutboundHalfClosureEnabled: configuration.isOutboundHalfClosureEnabled,
             closeOnDeinit: true
@@ -233,7 +237,8 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
         channel.eventLoop.preconditionInEventLoop()
         let (inboundStream, outboundWriter):
             (NIOAsyncChannelInboundStream<Inbound>, NIOAsyncChannelOutboundWriter<Outbound>) =
-                try channel._syncAddAsyncHandlersWithTransformations(
+                try Self._syncAddAsyncHandlersWithTransformations(
+                    to: channel,
                     backPressureStrategy: backPressureStrategy,
                     isOutboundHalfClosureEnabled: isOutboundHalfClosureEnabled,
                     closeOnDeinit: true,
@@ -263,7 +268,8 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
         channel.eventLoop.preconditionInEventLoop()
         let (inboundStream, outboundWriter):
             (NIOAsyncChannelInboundStream<Inbound>, NIOAsyncChannelOutboundWriter<Outbound>) =
-                try channel._syncAddAsyncHandlersWithTransformations(
+                try Self._syncAddAsyncHandlersWithTransformations(
+                    to: channel,
                     backPressureStrategy: backPressureStrategy,
                     isOutboundHalfClosureEnabled: isOutboundHalfClosureEnabled,
                     closeOnDeinit: false,
@@ -323,11 +329,6 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
         return result
     }
 
-    #if compiler(>=6.0)
-    // Note: Whitespace changes are used to workaround compiler bug
-    // Remove when compiler version 5.10 is no longer supported.
-    // https://github.com/swiftlang/swift/issues/79285
-    // swift-format-ignore
     /// Provides scoped access to the inbound and outbound side of the underlying ``Channel``.
     ///
     /// - Important: After this method returned the underlying ``Channel`` will be closed.
@@ -335,7 +336,11 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
     /// - Parameters:
     ///     - actor: actor where this function should be isolated to
     ///     - body: A closure that gets scoped access to the inbound and outbound.
-    public func executeThenClose<Result>(isolation actor: isolated (any Actor)? = #isolation, _ body: (_ inbound: NIOAsyncChannelInboundStream<Inbound>, _ outbound: NIOAsyncChannelOutboundWriter<Outbound>) async throws -> sending Result) async throws -> sending Result {
+    public func executeThenClose<Result>(
+        isolation actor: isolated (any Actor)? = #isolation,
+        _ body: (_ inbound: NIOAsyncChannelInboundStream<Inbound>, _ outbound: NIOAsyncChannelOutboundWriter<Outbound>)
+            async throws -> sending Result
+    ) async throws -> sending Result {
         let result: Result
         do {
             result = try await body(self._inbound, self._outbound)
@@ -370,7 +375,6 @@ public struct NIOAsyncChannel<Inbound: Sendable, Outbound: Sendable>: Sendable {
 
         return result
     }
-    #endif
 }
 
 // swift-format-ignore: AmbiguousTrailingClosureOverload
@@ -419,11 +423,6 @@ extension NIOAsyncChannel {
         return result
     }
 
-    #if compiler(>=6.0)
-    // Note: Whitespace changes are used to workaround compiler bug
-    // Remove when compiler version 5.10 is no longer supported.
-    // https://github.com/swiftlang/swift/issues/79285
-    // swift-format-ignore
     /// Provides scoped access to the inbound side of the underlying ``Channel``.
     ///
     /// - Important: After this method returned the underlying ``Channel`` will be closed.
@@ -431,7 +430,10 @@ extension NIOAsyncChannel {
     /// - Parameters:
     ///     - actor: actor where this function should be isolated to
     ///     - body: A closure that gets scoped access to the inbound.
-    public func executeThenClose<Result>(isolation actor: isolated (any Actor)? = #isolation, _ body: (_ inbound: NIOAsyncChannelInboundStream<Inbound>) async throws -> sending Result) async throws -> sending Result where Outbound == Never {
+    public func executeThenClose<Result>(
+        isolation actor: isolated (any Actor)? = #isolation,
+        _ body: (_ inbound: NIOAsyncChannelInboundStream<Inbound>) async throws -> sending Result
+    ) async throws -> sending Result where Outbound == Never {
         let result: Result
         do {
             result = try await body(self._inbound)
@@ -466,74 +468,77 @@ extension NIOAsyncChannel {
 
         return result
     }
-    #endif
 }
 
-extension Channel {
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+extension NIOAsyncChannel {
     @inlinable
-    func _syncAddAsyncHandlers<Inbound: Sendable, Outbound: Sendable>(
+    static func _syncAddAsyncHandlers(
+        to channel: Channel,
         backPressureStrategy: NIOAsyncSequenceProducerBackPressureStrategies.HighLowWatermark?,
         isOutboundHalfClosureEnabled: Bool,
         closeOnDeinit: Bool
     ) throws -> (NIOAsyncChannelInboundStream<Inbound>, NIOAsyncChannelOutboundWriter<Outbound>) {
-        self.eventLoop.assertInEventLoop()
+        channel.eventLoop.assertInEventLoop()
 
         let handler = NIOAsyncChannelHandler<Inbound, Inbound, Outbound>(
-            eventLoop: self.eventLoop,
+            eventLoop: channel.eventLoop,
             transformation: .syncWrapping { $0 },
             isOutboundHalfClosureEnabled: isOutboundHalfClosureEnabled
         )
 
         let inboundStream = try NIOAsyncChannelInboundStream(
-            eventLoop: self.eventLoop,
+            eventLoop: channel.eventLoop,
             handler: handler,
             backPressureStrategy: backPressureStrategy,
             closeOnDeinit: closeOnDeinit
         )
 
         let writer = try NIOAsyncChannelOutboundWriter<Outbound>(
-            eventLoop: self.eventLoop,
+            eventLoop: channel.eventLoop,
             handler: handler,
             isOutboundHalfClosureEnabled: isOutboundHalfClosureEnabled,
             closeOnDeinit: closeOnDeinit
         )
 
-        try self.pipeline.syncOperations.addHandler(handler)
+        try channel.pipeline.syncOperations.addHandler(handler)
         return (inboundStream, writer)
     }
+}
 
-    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+extension NIOAsyncChannel where Outbound == Never {
     @inlinable
-    func _syncAddAsyncHandlersWithTransformations<ChannelReadResult>(
+    static func _syncAddAsyncHandlersWithTransformations(
+        to channel: Channel,
         backPressureStrategy: NIOAsyncSequenceProducerBackPressureStrategies.HighLowWatermark?,
         isOutboundHalfClosureEnabled: Bool,
         closeOnDeinit: Bool,
-        channelReadTransformation: @Sendable @escaping (Channel) -> EventLoopFuture<ChannelReadResult>
-    ) throws -> (NIOAsyncChannelInboundStream<ChannelReadResult>, NIOAsyncChannelOutboundWriter<Never>) {
-        self.eventLoop.assertInEventLoop()
+        channelReadTransformation: @Sendable @escaping (Channel) -> EventLoopFuture<Inbound>
+    ) throws -> (NIOAsyncChannelInboundStream<Inbound>, NIOAsyncChannelOutboundWriter<Never>) {
+        channel.eventLoop.assertInEventLoop()
 
-        let handler = NIOAsyncChannelHandler<Channel, ChannelReadResult, Never>(
-            eventLoop: self.eventLoop,
+        let handler = NIOAsyncChannelHandler<Channel, Inbound, Never>(
+            eventLoop: channel.eventLoop,
             transformation: .transformation(channelReadTransformation: channelReadTransformation),
             isOutboundHalfClosureEnabled: isOutboundHalfClosureEnabled
         )
 
         let inboundStream = try NIOAsyncChannelInboundStream(
-            eventLoop: self.eventLoop,
+            eventLoop: channel.eventLoop,
             handler: handler,
             backPressureStrategy: backPressureStrategy,
             closeOnDeinit: closeOnDeinit
         )
 
         let writer = try NIOAsyncChannelOutboundWriter<Never>(
-            eventLoop: self.eventLoop,
+            eventLoop: channel.eventLoop,
             handler: handler,
             isOutboundHalfClosureEnabled: isOutboundHalfClosureEnabled,
             closeOnDeinit: closeOnDeinit
         )
 
-        try self.pipeline.syncOperations.addHandler(handler)
+        try channel.pipeline.syncOperations.addHandler(handler)
         return (inboundStream, writer)
     }
 }

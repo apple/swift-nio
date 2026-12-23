@@ -19,7 +19,7 @@ import _NIOBase64
 
 import struct Foundation.Data
 
-@testable import NIOCore
+@_spi(CustomByteBufferAllocator) @testable import NIOCore
 
 class ByteBufferTest: XCTestCase {
     private let allocator = ByteBufferAllocator()
@@ -1316,8 +1316,7 @@ class ByteBufferTest: XCTestCase {
     }
 
     func testReadUTF8ValidatedString() throws {
-        #if compiler(>=6)
-        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, *) else {
+        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else {
             throw XCTSkip("'readUTF8ValidatedString' is only available in Swift 6 and later")
         }
         buf.clear()
@@ -1327,14 +1326,10 @@ class ByteBufferTest: XCTestCase {
         XCTAssertEqual(expected, actual)
         XCTAssertEqual("", try buf.readUTF8ValidatedString(length: 0))
         XCTAssertNil(try buf.readUTF8ValidatedString(length: 1))
-        #else
-        throw XCTSkip("'readUTF8ValidatedString' is only available in Swift 6 and later")
-        #endif  // compiler(>=6)
     }
 
     func testGetUTF8ValidatedString() throws {
-        #if compiler(>=6)
-        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, *) else {
+        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else {
             throw XCTSkip("'getUTF8ValidatedString' is only available in Swift 6 and later")
         }
         buf.clear()
@@ -1342,14 +1337,10 @@ class ByteBufferTest: XCTestCase {
         buf.writeString(expected)
         let actual = try buf.getUTF8ValidatedString(at: 7, length: 7)
         XCTAssertEqual("goodbye", actual)
-        #else
-        throw XCTSkip("'getUTF8ValidatedString' is only available in Swift 6 and later")
-        #endif  // compiler(>=6)
     }
 
     func testReadUTF8InvalidString() throws {
-        #if compiler(>=6)
-        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, *) else {
+        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else {
             throw XCTSkip("'readUTF8ValidatedString' is only available in Swift 6 and later")
         }
         buf.clear()
@@ -1363,9 +1354,6 @@ class ByteBufferTest: XCTestCase {
             }
         }
         XCTAssertEqual(buf.readableBytes, 16)
-        #else
-        throw XCTSkip("'readUTF8ValidatedString' is only available in Swift 6 and later")
-        #endif  // compiler(>=6)
     }
 
     func testSetIntegerBeyondCapacity() throws {
@@ -1409,16 +1397,16 @@ class ByteBufferTest: XCTestCase {
     }
 
     func testAllocationOfReallyBigByteBuffer() throws {
-        #if arch(arm) || arch(i386) || arch(arm64_32)
+        #if arch(arm) || arch(i386) || arch(arm64_32) || arch(wasm32)
         // this test doesn't work on 32-bit platforms because the address space is only 4GB large and we're trying
         // to make a 4GB ByteBuffer which just won't fit. Even going down to 2GB won't make it better.
         return
         #endif
         let alloc = ByteBufferAllocator(
-            hookedMalloc: { testAllocationOfReallyBigByteBuffer_mallocHook($0) },
-            hookedRealloc: { testAllocationOfReallyBigByteBuffer_reallocHook($0, $1) },
-            hookedFree: { testAllocationOfReallyBigByteBuffer_freeHook($0) },
-            hookedMemcpy: { testAllocationOfReallyBigByteBuffer_memcpyHook($0, $1, $2) }
+            allocate: { testAllocationOfReallyBigByteBuffer_mallocHook($0) },
+            reallocate: { testAllocationOfReallyBigByteBuffer_reallocHook($0, $1, $2) },
+            deallocate: { testAllocationOfReallyBigByteBuffer_freeHook($0) },
+            copy: { testAllocationOfReallyBigByteBuffer_memcpyHook($0, $1, $2) }
         )
 
         let reallyBigSize = Int(Int32.max)
@@ -1842,10 +1830,10 @@ class ByteBufferTest: XCTestCase {
 
         // This allocator assumes that we'll never call realloc.
         let fakeAllocator = ByteBufferAllocator(
-            hookedMalloc: { _ in .init(bitPattern: 0xdedbeef) },
-            hookedRealloc: { _, _ in fatalError() },
-            hookedFree: { precondition($0 == .init(bitPattern: 0xdedbeef)!) },
-            hookedMemcpy: { _, _, _ in }
+            allocate: { _ in .init(bitPattern: 0xdedbeef) },
+            reallocate: { _, _, _ in fatalError() },
+            deallocate: { precondition($0 == .init(bitPattern: 0xdedbeef)!) },
+            copy: { _, _, _ in }
         )
 
         let targetSize = Int(UInt32.max)
@@ -2164,6 +2152,20 @@ class ByteBufferTest: XCTestCase {
         XCTAssertEqual(expected, actual)
     }
 
+    func testHexDumpDetailedWithMaxBytesAndOffset() {
+        var buf = ByteBuffer(string: "Goodbye, world! It was nice knowing you.\n")
+        let _ = buf.readBytes(length: 5)
+        let expected = """
+            00000000  79 65 2c 20 77 6f 72 6c                           |ye, worl        |
+            ........  .. .. .. .. .. .. .. ..  .. .. .. .. .. .. .. ..  ..................
+            00000010                                       6e 67 20 79  |            ng y|
+            00000020  6f 75 2e 0a                                       |ou..|
+            00000024
+            """
+        let actual = buf.hexDump(format: .detailed(maxBytes: 16))
+        XCTAssertEqual(expected, actual)
+    }
+
     func testHexDumpLongEmptyBuffer() {
         let buf = ByteBuffer()
         let expected = ""
@@ -2418,7 +2420,7 @@ class ByteBufferTest: XCTestCase {
         XCTAssertNil(view?.firstIndex(of: UInt8(0x3F)))
     }
 
-    func testBufferViewLastIndex() {
+    func testBufferViewFirstIndexWithWhereClosure() {
         self.buf.clear()
         self.buf.writeBytes(Array(repeating: UInt8(0x4E), count: 1024))
         self.buf.setBytes([UInt8(0x59)], at: 1000)
@@ -2428,8 +2430,42 @@ class ByteBufferTest: XCTestCase {
         self.buf.setBytes([UInt8(0x3F)], at: 1023)
         self.buf.setBytes([UInt8(0x3F)], at: 2)
         let view = self.buf.viewBytes(at: 5, length: 1010)
-        XCTAssertEqual(1001, view?.lastIndex(of: UInt8(0x59)))
+        XCTAssertEqual(1000, view?.firstIndex(where: { $0 == UInt8(0x59) }))
+        XCTAssertNil(view?.firstIndex(where: { $0 == UInt8(0x3F) }))
+    }
+
+    func testBufferViewLastIndex() {
+        self.buf.clear()
+        self.buf.writeBytes(Array(repeating: UInt8(0x4E), count: 1024))
+        self.buf.setBytes([UInt8(0x3F)], at: 2)
+        self.buf.setBytes([UInt8(0x59)], at: 3)
+        self.buf.setBytes([UInt8(0x61)], at: 1000)
+        self.buf.setBytes([UInt8(0x59)], at: 1001)
+        self.buf.setBytes([UInt8(0x61)], at: 1002)
+        self.buf.setBytes([UInt8(0x59)], at: 1003)
+        self.buf.setBytes([UInt8(0x61)], at: 1004)
+        self.buf.setBytes([UInt8(0x59)], at: 1023)
+        self.buf.setBytes([UInt8(0x3F)], at: 1024)
+        let view = self.buf.viewBytes(at: 5, length: 1010)
+        XCTAssertEqual(1003, view?.lastIndex(of: UInt8(0x59)))
         XCTAssertNil(view?.lastIndex(of: UInt8(0x3F)))
+    }
+
+    func testBufferViewLastIndexWithWhereClosure() {
+        self.buf.clear()
+        self.buf.writeBytes(Array(repeating: UInt8(0x4E), count: 1024))
+        self.buf.setBytes([UInt8(0x3F)], at: 2)
+        self.buf.setBytes([UInt8(0x59)], at: 3)
+        self.buf.setBytes([UInt8(0x61)], at: 1000)
+        self.buf.setBytes([UInt8(0x59)], at: 1001)
+        self.buf.setBytes([UInt8(0x61)], at: 1002)
+        self.buf.setBytes([UInt8(0x59)], at: 1003)
+        self.buf.setBytes([UInt8(0x61)], at: 1004)
+        self.buf.setBytes([UInt8(0x59)], at: 1023)
+        self.buf.setBytes([UInt8(0x3F)], at: 1024)
+        let view = self.buf.viewBytes(at: 5, length: 1010)
+        XCTAssertEqual(1003, view?.lastIndex(where: { $0 == UInt8(0x59) }))
+        XCTAssertNil(view?.lastIndex(where: { $0 == UInt8(0x3F) }))
     }
 
     func testBufferViewContains() {
@@ -2498,10 +2534,10 @@ class ByteBufferTest: XCTestCase {
         testReserveCapacityLarger_mallocCount.store(0, ordering: .sequentiallyConsistent)
 
         let alloc = ByteBufferAllocator(
-            hookedMalloc: testReserveCapacityLarger_mallocHook,
-            hookedRealloc: testReserveCapacityLarger_reallocHook,
-            hookedFree: testReserveCapacityLarger_freeHook,
-            hookedMemcpy: testReserveCapacityLarger_memcpyHook
+            allocate: testReserveCapacityLarger_mallocHook,
+            reallocate: testReserveCapacityLarger_reallocHook,
+            deallocate: testReserveCapacityLarger_freeHook,
+            copy: testReserveCapacityLarger_memcpyHook
         )
         var buf = alloc.buffer(capacity: 16)
 
@@ -2520,10 +2556,10 @@ class ByteBufferTest: XCTestCase {
         testReserveCapacityLarger_mallocCount.store(0, ordering: .sequentiallyConsistent)
 
         let alloc = ByteBufferAllocator(
-            hookedMalloc: testReserveCapacityLarger_mallocHook,
-            hookedRealloc: testReserveCapacityLarger_reallocHook,
-            hookedFree: testReserveCapacityLarger_freeHook,
-            hookedMemcpy: testReserveCapacityLarger_memcpyHook
+            allocate: testReserveCapacityLarger_mallocHook,
+            reallocate: testReserveCapacityLarger_reallocHook,
+            deallocate: testReserveCapacityLarger_freeHook,
+            copy: testReserveCapacityLarger_memcpyHook
         )
         var buf = alloc.buffer(capacity: 16)
         var bufCopy = buf
@@ -3433,7 +3469,8 @@ private func testAllocationOfReallyBigByteBuffer_mallocHook(_ size: Int) -> Unsa
 
 private func testAllocationOfReallyBigByteBuffer_reallocHook(
     _ ptr: UnsafeMutableRawPointer?,
-    _ count: Int
+    _ oldSize: Int,
+    _ newSize: Int
 ) -> UnsafeMutableRawPointer? {
     precondition(AllocationExpectationState.mallocDone == testAllocationOfReallyBigByteBuffer_state)
     testAllocationOfReallyBigByteBuffer_state = .reallocDone
@@ -3462,10 +3499,11 @@ private func testReserveCapacityLarger_mallocHook(_ size: Int) -> UnsafeMutableR
 
 private func testReserveCapacityLarger_reallocHook(
     _ ptr: UnsafeMutableRawPointer?,
-    _ count: Int
+    _ oldSize: Int,
+    _ newSize: Int
 ) -> UnsafeMutableRawPointer? {
     testReserveCapacityLarger_reallocCount.wrappingIncrement(ordering: .sequentiallyConsistent)
-    return realloc(ptr, count)
+    return realloc(ptr, newSize)
 }
 
 private func testReserveCapacityLarger_memcpyHook(_ dst: UnsafeMutableRawPointer, _ src: UnsafeRawPointer, _ count: Int)
@@ -3932,6 +3970,153 @@ extension ByteBufferTest {
         XCTAssertEqual(0, self.buf.readableBytes, "Buffer should be fully consumed after all reads.")
     }
 
+    func testGetAndSetMultipleIntegers() {
+        // This test mirrors 'testReadAndWriteMultipleIntegers' but uses set/getMultipleIntegers.
+        for endianness in [Endianness.little, .big] {
+            let v1: UInt8 = .random(in: .min ... .max)
+            let v2: UInt16 = .random(in: .min ... .max)
+            let v3: UInt32 = .random(in: .min ... .max)
+            let v4: UInt64 = .random(in: .min ... .max)
+            let v5: UInt64 = .random(in: .min ... .max)
+            let v6: UInt32 = .random(in: .min ... .max)
+            let v7: UInt16 = .random(in: .min ... .max)
+            let v8: UInt8 = .random(in: .min ... .max)
+            let v9: UInt16 = .random(in: .min ... .max)
+            let v10: UInt32 = .random(in: .min ... .max)
+
+            // Reserve some readable bytes in front so the integers don't start at the reader index.
+            self.buf.clear()
+            self.buf.writeRepeatingByte(0, count: 7)
+            let index = self.buf.writerIndex
+            self.buf.writeRepeatingByte(0, count: 256)
+
+            let startReaderIndex = self.buf.readerIndex
+            let startWriterIndex = self.buf.writerIndex
+            let written = self.buf.setMultipleIntegers(
+                v1,
+                v2,
+                v3,
+                v4,
+                v5,
+                v6,
+                v7,
+                v8,
+                v9,
+                v10,
+                at: index,
+                endianness: endianness,
+                as: (UInt8, UInt16, UInt32, UInt64, UInt64, UInt32, UInt16, UInt8, UInt16, UInt32).self
+            )
+            // set does not move either index.
+            XCTAssertEqual(startReaderIndex, self.buf.readerIndex, "endianness: \(endianness)")
+            XCTAssertEqual(startWriterIndex, self.buf.writerIndex, "endianness: \(endianness)")
+
+            let result = self.buf.getMultipleIntegers(
+                at: index,
+                endianness: endianness,
+                as: (UInt8, UInt16, UInt32, UInt64, UInt64, UInt32, UInt16, UInt8, UInt16, UInt32).self
+            )
+            // get does not move either index.
+            XCTAssertEqual(startReaderIndex, self.buf.readerIndex, "endianness: \(endianness)")
+            XCTAssertEqual(startWriterIndex, self.buf.writerIndex, "endianness: \(endianness)")
+            XCTAssertNotNil(result, "endianness: \(endianness)")
+
+            XCTAssertEqual(v1, result?.0, "endianness: \(endianness)")
+            XCTAssertEqual(v2, result?.1, "endianness: \(endianness)")
+            XCTAssertEqual(v3, result?.2, "endianness: \(endianness)")
+            XCTAssertEqual(v4, result?.3, "endianness: \(endianness)")
+            XCTAssertEqual(v5, result?.4, "endianness: \(endianness)")
+            XCTAssertEqual(v6, result?.5, "endianness: \(endianness)")
+            XCTAssertEqual(v7, result?.6, "endianness: \(endianness)")
+            XCTAssertEqual(v8, result?.7, "endianness: \(endianness)")
+            XCTAssertEqual(v9, result?.8, "endianness: \(endianness)")
+            XCTAssertEqual(v10, result?.9, "endianness: \(endianness)")
+
+            // The bytes we set must be byte-for-byte identical to those produced by writeMultipleIntegers.
+            var expected = ByteBufferAllocator().buffer(capacity: written)
+            expected.writeMultipleIntegers(
+                v1,
+                v2,
+                v3,
+                v4,
+                v5,
+                v6,
+                v7,
+                v8,
+                v9,
+                v10,
+                endianness: endianness,
+                as: (UInt8, UInt16, UInt32, UInt64, UInt64, UInt32, UInt16, UInt8, UInt16, UInt32).self
+            )
+            XCTAssertEqual(
+                self.buf.getSlice(at: index, length: written).map { Array($0.readableBytesView) },
+                Array(expected.readableBytesView),
+                "endianness: \(endianness)"
+            )
+        }
+    }
+
+    func testGetMultipleIntegersReturnsNilWhenOutOfBounds() {
+        self.buf.clear()
+        self.buf.writeRepeatingByte(0, count: 8)
+        // Move the reader index forward so we can also test indices that precede it.
+        self.buf.moveReaderIndex(forwardBy: 4)
+        let index = self.buf.readerIndex
+
+        // Asking for 4 bytes when only 4 are readable from `index` must return nil if we ask for more.
+        XCTAssertNil(self.buf.getMultipleIntegers(at: index, as: (UInt32, UInt8).self))
+        // Asking for an index before the reader index must return nil, even though those bytes exist.
+        XCTAssertNil(self.buf.getMultipleIntegers(at: index - 1, as: (UInt8, UInt8).self))
+        // A request that just fits must succeed.
+        XCTAssertNotNil(self.buf.getMultipleIntegers(at: index, as: (UInt16, UInt16).self))
+    }
+
+    func testAllByteBufferMultiByteVersionsGetSet() {
+        // This test mirrors 'testAllByteBufferMultiByteVersions' but using set/getMultipleIntegers.
+        let i = UInt8(86)
+        var index = self.buf.writerIndex
+
+        index += self.buf.setMultipleIntegers(i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, i, i, i, i, i, i, at: index)
+        index += self.buf.setMultipleIntegers(i, i, i, i, i, i, i, i, i, i, i, i, i, i, i, at: index)
+
+        // setMultipleIntegers does not move the writer index (just like setInteger), so expose the
+        // bytes we just wrote before reading them back.
+        XCTAssertEqual(0, self.buf.writerIndex)
+        self.buf.moveWriterIndex(to: index)
+        XCTAssertEqual(Array(repeating: UInt8(86), count: 119), Array(self.buf.readableBytesView))
+
+        var readIndex = self.buf.readerIndex
+        var values2 = self.buf.getMultipleIntegers(at: readIndex, as: (UInt8, UInt8).self)!
+        readIndex += MemoryLayout<UInt8>.size * 2
+        var values3 = self.buf.getMultipleIntegers(at: readIndex, as: (UInt8, UInt8, UInt8).self)!
+        readIndex += MemoryLayout<UInt8>.size * 3
+        var values4 = self.buf.getMultipleIntegers(at: readIndex, as: (UInt8, UInt8, UInt8, UInt8).self)!
+        readIndex += MemoryLayout<UInt8>.size * 4
+        var values5 = self.buf.getMultipleIntegers(at: readIndex, as: (UInt8, UInt8, UInt8, UInt8, UInt8).self)!
+        readIndex += MemoryLayout<UInt8>.size * 5
+
+        XCTAssertEqual([i, i], withUnsafeBytes(of: &values2, { Array($0) }))
+        XCTAssertEqual([i, i, i], withUnsafeBytes(of: &values3, { Array($0) }))
+        XCTAssertEqual([i, i, i, i], withUnsafeBytes(of: &values4, { Array($0) }))
+        XCTAssertEqual([i, i, i, i, i], withUnsafeBytes(of: &values5, { Array($0) }))
+
+        // get must not have consumed anything.
+        XCTAssertEqual(self.buf.readerIndex, 0)
+        XCTAssertEqual(Array(repeating: UInt8(86), count: 119), Array(self.buf.readableBytesView))
+    }
+
     func testByteBufferEncode() throws {
         let encoder = JSONEncoder()
         let hello = "Hello, world!"
@@ -4227,9 +4412,8 @@ extension ByteBufferTest {
 
     // MARK: - peekUTF8ValidatedString Tests (available in Swift 6+)
 
-    #if compiler(>=6)
     func testPeekUTF8ValidatedString_Normal() throws {
-        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, *) else {
+        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else {
             throw XCTSkip("'peekUTF8ValidatedString' is only available in Swift 6 and later")
         }
         var buffer = ByteBuffer()
@@ -4241,7 +4425,7 @@ extension ByteBufferTest {
     }
 
     func testPeekUTF8ValidatedString_Empty() throws {
-        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, *) else {
+        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else {
             throw XCTSkip("'peekUTF8ValidatedString' is only available in Swift 6 and later")
         }
         var buffer = ByteBuffer()
@@ -4252,7 +4436,7 @@ extension ByteBufferTest {
     }
 
     func testPeekUTF8ValidatedString_Repeated() throws {
-        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, *) else {
+        guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else {
             throw XCTSkip("'peekUTF8ValidatedString' is only available in Swift 6 and later")
         }
         var buffer = ByteBuffer()
@@ -4267,7 +4451,6 @@ extension ByteBufferTest {
         )
         XCTAssertEqual(buffer.readerIndex, 0, "peekUTF8ValidatedString() should not advance the reader index.")
     }
-    #endif
 
     // MARK: - peekDispatchData Tests (available when Dispatch is imported)
 
@@ -4418,5 +4601,143 @@ extension ByteBufferTest {
         buffer.writeBytes([0xAA, 0xBB])
         let result = buffer.peekUUIDBytes()
         XCTAssertNil(result, "peekUUIDBytes() should return nil when fewer than 16 bytes are readable.")
+    }
+}
+
+extension ByteBufferTest {
+    func testWriteBytesRawSpan() throws {
+        guard #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+            throw XCTSkip("Span methods only available on 26 OSes")
+        }
+        // Write 16 bytes into buffer using a RawSpan
+        let byteArray: [UInt8] = Array(0..<16)
+        let rawSpan = byteArray.span.bytes
+        let writeLength = self.buf.writeBytes(rawSpan)
+        XCTAssertEqual(writeLength, rawSpan.byteCount)
+
+        let read = self.buf.readBytes(length: 4)
+        XCTAssertEqual([0, 1, 2, 3], read)
+        XCTAssertEqual(buf.readerIndex, 4)
+
+        let peek = self.buf.peekBytes(length: 4)
+        XCTAssertEqual([4, 5, 6, 7], peek)
+        XCTAssertEqual(buf.readerIndex, 4)
+
+        let rest = self.buf.readBytes(length: 12)
+        XCTAssertEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], rest)
+        XCTAssertEqual(buf.readerIndex, 16)
+    }
+
+    func testSetBytesRawSpan() throws {
+        guard #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+            throw XCTSkip("Span methods only available on 26 OSes")
+        }
+        // Write 4 bytes using setBytes
+        let byteArray: [UInt8] = Array(0..<4)
+        let rawSpan = byteArray.span.bytes
+        let writeLength = self.buf.setBytes(rawSpan, at: 0)
+        XCTAssertEqual(writeLength, rawSpan.byteCount)
+
+        // Should not be readable as writer index is not moved by setBytes
+        let shouldBeNil = self.buf.readBytes(length: 4)
+        XCTAssertNil(shouldBeNil)
+
+        // Move writer index
+        self.buf.moveWriterIndex(to: 4)
+        let result = self.buf.readBytes(length: 4)
+        XCTAssertEqual(Array(0..<4), result!)
+    }
+
+    func testReadInlineArrayOfUInt8() throws {
+        guard #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+            throw XCTSkip("Span methods only available on 26 OSes")
+        }
+        let bytes = (0..<10).map { _ in UInt8.random(in: .min ... .max) }
+
+        let startWriterIndex = self.buf.writerIndex
+        let written = self.buf.writeBytes(bytes)
+        XCTAssertEqual(startWriterIndex + written, self.buf.writerIndex)
+        XCTAssertEqual(written, self.buf.readableBytes)
+
+        let result = try XCTUnwrap(
+            self.buf.readInlineArray(as: InlineArray<10, UInt8>.self)
+        )
+        XCTAssertEqual(10, result.count)
+        for idx in result.indices {
+            XCTAssertEqual(bytes[idx], result[idx])
+        }
+        XCTAssertEqual(0, self.buf.readableBytes)
+        XCTAssertEqual(10, self.buf.readerIndex)
+    }
+
+    func testReadInlineArrayOfUInt64() throws {
+        guard #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+            throw XCTSkip("Span methods only available on 26 OSes")
+        }
+        let bytes = (0..<15).map { _ in UInt64.random(in: .min ... .max) }
+
+        let startWriterIndex = self.buf.writerIndex
+        var written = 0
+        for byte in bytes {
+            written += self.buf.writeInteger(byte)
+        }
+        XCTAssertEqual(startWriterIndex + written, self.buf.writerIndex)
+        XCTAssertEqual(written, self.buf.readableBytes)
+
+        let result = try XCTUnwrap(
+            self.buf.readInlineArray(as: InlineArray<15, UInt64>.self)
+        )
+        XCTAssertEqual(15, result.count)
+        for idx in result.indices {
+            XCTAssertEqual(bytes[idx], result[idx])
+        }
+        XCTAssertEqual(0, self.buf.readableBytes)
+        XCTAssertEqual(120, self.buf.readerIndex)
+    }
+
+    func testNotEnoughBytesToReadInlineArrayOfInt32() throws {
+        guard #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+            throw XCTSkip("Span methods only available on 26 OSes")
+        }
+        let startWriterIndex = self.buf.writerIndex
+        var written = 0
+        /// Write 15 bytes. This won't be enough to read an `InlineArray<5, Int32>`.
+        for _ in 0..<15 {
+            written += self.buf.writeInteger(UInt8.random(in: .min ... .max))
+        }
+        XCTAssertEqual(startWriterIndex + written, self.buf.writerIndex)
+        XCTAssertEqual(written, self.buf.readableBytes)
+
+        let result = self.buf.readInlineArray(as: InlineArray<5, Int32>.self)
+
+        XCTAssertNil(result)
+        XCTAssertEqual(written, self.buf.readableBytes)
+        XCTAssertEqual(0, self.buf.readerIndex)
+    }
+
+    func testReadInlineArrayWithNonZeroReaderIndex() throws {
+        guard #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) else {
+            throw XCTSkip("Span methods only available on 26 OSes")
+        }
+        // Write a prefix that we read off first so that the reader index is no
+        // longer zero before reading the `InlineArray`.
+        let prefix: [UInt8] = [0xaa, 0xbb, 0xcc]
+        let payload = (0..<10).map { _ in UInt8.random(in: .min ... .max) }
+        self.buf.writeBytes(prefix)
+        self.buf.writeBytes(payload)
+
+        XCTAssertEqual(prefix, self.buf.readBytes(length: prefix.count))
+        XCTAssertEqual(prefix.count, self.buf.readerIndex)
+        XCTAssertEqual(payload.count, self.buf.readableBytes)
+
+        let result = try XCTUnwrap(
+            self.buf.readInlineArray(as: InlineArray<10, UInt8>.self)
+        )
+        XCTAssertEqual(10, result.count)
+        for idx in result.indices {
+            XCTAssertEqual(payload[idx], result[idx])
+        }
+        XCTAssertEqual(0, self.buf.readableBytes)
+        XCTAssertEqual(prefix.count + payload.count, self.buf.readerIndex)
     }
 }

@@ -12,17 +12,20 @@
 //
 //===----------------------------------------------------------------------===//
 
+#if !os(WASI)
+
 import NIOConcurrencyHelpers
 import NIOCore
 
 #if os(Linux)
 import CNIOLinux
+#elseif os(Windows)
+import WinSDK
 #endif
 
 @usableFromInline
 internal enum SelectorLifecycleState: Sendable {
     case open
-    case closing
     case closed
 }
 
@@ -46,7 +49,7 @@ extension timespec {
         let nsecPerSec: Int64 = 1_000_000_000
         let ns = amount.nanoseconds
         let sec = ns / nsecPerSec
-        self = timespec(tv_sec: Int(sec), tv_nsec: Int(ns - sec * nsecPerSec))
+        self = timespec(tv_sec: time_t(sec), tv_nsec: Int(ns - sec * nsecPerSec))
     }
 }
 #endif
@@ -123,21 +126,21 @@ protocol _SelectorBackendProtocol {
     func initialiseState0() throws
     func deinitAssertions0()  // allows actual implementation to run some assertions as part of the class deinit
     func register0(
-        selectableFD: CInt,
-        fileDescriptor: CInt,
+        selectableFD: NIOBSDSocket.Handle,
+        fileDescriptor: NIOBSDSocket.Handle,
         interested: SelectorEventSet,
         registrationID: SelectorRegistrationID
     ) throws
     func reregister0(
-        selectableFD: CInt,
-        fileDescriptor: CInt,
+        selectableFD: NIOBSDSocket.Handle,
+        fileDescriptor: NIOBSDSocket.Handle,
         oldInterested: SelectorEventSet,
         newInterested: SelectorEventSet,
         registrationID: SelectorRegistrationID
     ) throws
     func deregister0(
-        selectableFD: CInt,
-        fileDescriptor: CInt,
+        selectableFD: NIOBSDSocket.Handle,
+        fileDescriptor: NIOBSDSocket.Handle,
         oldInterested: SelectorEventSet,
         registrationID: SelectorRegistrationID
     ) throws
@@ -183,7 +186,7 @@ internal class Selector<R: Registration> {
     var selectorFD: CInt = -1  // -1 == we're closed
 
     // Here we add the stored properties that are used by the specific backends
-    #if canImport(Darwin)
+    #if canImport(Darwin) || os(OpenBSD)
     @usableFromInline
     typealias EventType = kevent
     #elseif os(Linux) || os(Android)
@@ -210,6 +213,30 @@ internal class Selector<R: Registration> {
     @usableFromInline
     var deferredReregistrationsPending = false  // true if flush needed when reentring whenReady()
     #endif
+    #elseif os(Windows)
+    @usableFromInline
+    typealias EventType = WinSDK.pollfd
+    /// Array of poll file descriptors monitored by WSAPoll. The first entry is always the wakeup socket.
+    @usableFromInline
+    var pollFDs = [pollfd]()
+    /// Reverse lookup map from file-descriptor handle to the entry's index in `pollFDs`. Maintained
+    /// alongside `pollFDs` so that `reregister0`/`deregister0` can update the relevant `pollfd` in O(1)
+    /// instead of linearly scanning the array. The indexes are kept in sync as entries are removed:
+    /// `whenReady0` compacts `pollFDs` in place after processing events and updates this map for every
+    /// surviving entry that shifts position.
+    @usableFromInline
+    var pollFDIndexes = [NIOBSDSocket.Handle: Int]()
+    /// Tracks indexes of file descriptors pending removal from `pollFDs`. We defer removal until after
+    /// processing all events in `whenReady0` to avoid invalidating indexes during iteration. Stored as
+    /// indexes rather than a parallel boolean array for O(1) lookup during cleanup.
+    @usableFromInline
+    var deregisteredFDs = Set<Int>()
+    /// The read end of the wakeup socket pair. This is monitored in WSAPoll to allow waking up the event loop.
+    @usableFromInline
+    var wakeupReadSocket: NIOBSDSocket.Handle = NIOBSDSocket.invalidHandle
+    /// The write end of the wakeup socket pair. Writing to this socket wakes up the event loop.
+    @usableFromInline
+    var wakeupWriteSocket: NIOBSDSocket.Handle = NIOBSDSocket.invalidHandle
     #else
     #error("Unsupported platform, no suitable selector backend (we need kqueue or epoll support)")
     #endif
@@ -220,7 +247,7 @@ internal class Selector<R: Registration> {
     var eventsCapacity = 64
 
     internal func testsOnly_withUnsafeSelectorFD<T>(_ body: (CInt) throws -> T) throws -> T {
-        assert(self.myThread != NIOThread.current)
+        assert(!self.myThread.isCurrentSlow)
         return try self.externalSelectorFDLock.withLock {
             guard self.selectorFD != -1 else {
                 throw EventLoopError._shutdown
@@ -229,10 +256,11 @@ internal class Selector<R: Registration> {
         }
     }
 
-    init() throws {
-        self.myThread = NIOThread.current
+    init(thread: NIOThread) throws {
+        precondition(thread.isCurrentSlow)
+        self.myThread = thread
         self.lifecycleState = .closed
-        events = Selector.allocateEventsArray(capacity: eventsCapacity)
+        self.events = Selector.allocateEventsArray(capacity: self.eventsCapacity)
         try self.initialiseState0()
     }
 
@@ -241,7 +269,7 @@ internal class Selector<R: Registration> {
         assert(self.registrations.count == 0, "left-over registrations: \(self.registrations)")
         assert(self.lifecycleState == .closed, "Selector \(self.lifecycleState) (expected .closed) on deinit")
         assert(self.selectorFD == -1, "self.selectorFD == \(self.selectorFD) on Selector deinit, forgot close?")
-        Selector.deallocateEventsArray(events: events, capacity: eventsCapacity)
+        Selector.deallocateEventsArray(events: self.events, capacity: self.eventsCapacity)
     }
 
     @inlinable
@@ -259,15 +287,15 @@ internal class Selector<R: Registration> {
 
     @inlinable
     func growEventArrayIfNeeded(ready: Int) {
-        assert(self.myThread == NIOThread.current)
-        guard ready == eventsCapacity else {
+        assert(self.myThread.isCurrentSlow)
+        guard ready == self.eventsCapacity else {
             return
         }
-        Selector.deallocateEventsArray(events: events, capacity: eventsCapacity)
+        Selector.deallocateEventsArray(events: self.events, capacity: self.eventsCapacity)
 
         // double capacity
-        eventsCapacity = ready << 1
-        events = Selector.allocateEventsArray(capacity: eventsCapacity)
+        self.eventsCapacity = ready << 1
+        self.events = Selector.allocateEventsArray(capacity: self.eventsCapacity)
     }
 
     /// Register `Selectable` on the `Selector`.
@@ -281,7 +309,7 @@ internal class Selector<R: Registration> {
         interested: SelectorEventSet,
         makeRegistration: (SelectorEventSet, SelectorRegistrationID) -> R
     ) throws {
-        assert(self.myThread == NIOThread.current)
+        assert(self.myThread.isCurrentSlow)
         assert(interested.contains([.reset, .error]))
         guard self.lifecycleState == .open else {
             throw IOError(errnoCode: EBADF, reason: "can't register on selector as it's \(self.lifecycleState).")
@@ -306,7 +334,7 @@ internal class Selector<R: Registration> {
     ///   - selectable: The `Selectable` to re-register.
     ///   - interested: The `SelectorEventSet` in which we are interested and want to be notified about.
     func reregister<S: Selectable>(selectable: S, interested: SelectorEventSet) throws {
-        assert(self.myThread == NIOThread.current)
+        assert(self.myThread.isCurrentSlow)
         guard self.lifecycleState == .open else {
             throw IOError(errnoCode: EBADF, reason: "can't re-register on selector as it's \(self.lifecycleState).")
         }
@@ -335,7 +363,7 @@ internal class Selector<R: Registration> {
     /// - Parameters:
     ///   - selectable: The `Selectable` to deregister.
     func deregister<S: Selectable>(selectable: S) throws {
-        assert(self.myThread == NIOThread.current)
+        assert(self.myThread.isCurrentSlow)
         guard self.lifecycleState == .open else {
             throw IOError(errnoCode: EBADF, reason: "can't deregister from selector as it's \(self.lifecycleState).")
         }
@@ -372,7 +400,7 @@ internal class Selector<R: Registration> {
     ///
     /// After closing the `Selector` it's no longer possible to use it.
     public func close() throws {
-        assert(self.myThread == NIOThread.current)
+        assert(self.myThread.isCurrentSlow)
         guard self.lifecycleState == .open else {
             throw IOError(errnoCode: EBADF, reason: "can't close selector as it's \(self.lifecycleState).")
         }
@@ -391,10 +419,21 @@ extension Selector: CustomStringConvertible {
     @usableFromInline
     var description: String {
         func makeDescription() -> String {
-            "Selector { descriptor = \(self.selectorFD) }"
+            #if os(Windows)
+            // The WSAPoll backend has no descriptor standing for the selector itself, the way
+            // epoll and kqueue do. The read end of the wakeup socket pair has the same lifetime,
+            // so report that, and -1 once it has been closed, keeping the convention that -1
+            // means the selector is no longer usable.
+            let descriptor =
+                self.wakeupReadSocket == NIOBSDSocket.invalidHandle
+                ? -1 : Int(self.wakeupReadSocket)
+            #else
+            let descriptor = self.selectorFD
+            #endif
+            return "Selector { descriptor = \(descriptor) }"
         }
 
-        if NIOThread.current == self.myThread {
+        if self.myThread.isCurrentSlow {
             return makeDescription()
         } else {
             return self.externalSelectorFDLock.withLock {
@@ -431,7 +470,7 @@ extension SelectorEvent: Sendable {}
 extension Selector where R == NIORegistration {
     /// Gently close the `Selector` after all registered `Channel`s are closed.
     func closeGently(eventLoop: EventLoop) -> EventLoopFuture<Void> {
-        assert(self.myThread == NIOThread.current)
+        assert(self.myThread.isCurrentSlow)
         guard self.lifecycleState == .open else {
             return eventLoop.makeFailedFuture(
                 IOError(errnoCode: EBADF, reason: "can't close selector gently as it's \(self.lifecycleState).")
@@ -525,3 +564,4 @@ enum SelectorStrategy: Sendable {
         hasher.combine(self._rawValue)
     }
 }
+#endif  // !os(WASI)

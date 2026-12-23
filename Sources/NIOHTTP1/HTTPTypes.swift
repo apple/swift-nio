@@ -293,6 +293,23 @@ extension HTTPHeaders {
             }
         }
     }
+
+    /// Extracts protocols for an upgrade request.
+    ///
+    /// Per RFC 9110 § 7.6.1 an upgrade requests must contain the connection header with the upgrade token.
+    /// The protocols will only be returned if this holds and an empty list otherwise.
+    func upgradeProtocols() -> [Substring]? {
+        // Client: RFC 6455 § 4.1 / RFC 9110 § 7.6.1: the `101` is only an upgrade if `Connection` also
+        // carries the `upgrade` option.
+        //
+        // Server: RFC 9110 § 7.6.1 / § 7.8: an `Upgrade` header is only an upgrade request if `Connection`
+        // also carries the `upgrade` option.
+        guard self[canonicalForm: "connection"].contains(where: { $0.lowercased() == "upgrade" }) else {
+            return nil
+        }
+
+        return self[canonicalForm: "upgrade"]
+    }
 }
 
 /// A representation of a block of HTTP header fields.
@@ -530,7 +547,7 @@ extension ByteBuffer {
 
     /// Serializes this HTTP header block to bytes suitable for writing to the wire.
     ///
-    /// - Parameter buffer: A buffer to write the serialized bytes into. Will increment
+    /// - Parameter headers: The header block to serialize. Writing it will increment
     ///     the writer index of this buffer.
     mutating func write(headers: HTTPHeaders) {
         for header in headers.headers {
@@ -546,7 +563,7 @@ extension ByteBuffer {
 extension HTTPHeaders: RandomAccessCollection {
     public typealias Element = (name: String, value: String)
 
-    public struct Index: Comparable {
+    public struct Index: Comparable, Sendable {
         fileprivate let base: Array<(String, String)>.Index
         public static func < (lhs: Index, rhs: Index) -> Bool {
             lhs.base < rhs.base
@@ -691,15 +708,17 @@ public struct HTTPVersion: Equatable, Sendable {
     ///
     /// - Parameter major: The major version number.
     /// - Parameter minor: The minor version number.
+    @inlinable
     public init(major: Int, minor: Int) {
         self._major = UInt16(major)
         self._minor = UInt16(minor)
     }
 
-    private var _minor: UInt16
-    private var _major: UInt16
+    @usableFromInline var _minor: UInt16
+    @usableFromInline var _major: UInt16
 
     /// The major version number.
+    @inlinable
     public var major: Int {
         get {
             Int(self._major)
@@ -710,6 +729,7 @@ public struct HTTPVersion: Equatable, Sendable {
     }
 
     /// The minor version number.
+    @inlinable
     public var minor: Int {
         get {
             Int(self._minor)
@@ -720,19 +740,34 @@ public struct HTTPVersion: Equatable, Sendable {
     }
 
     /// HTTP/3
-    public static let http3 = HTTPVersion(major: 3, minor: 0)
+    @inlinable
+    public static var http3: HTTPVersion {
+        HTTPVersion(major: 3, minor: 0)
+    }
 
     /// HTTP/2
-    public static let http2 = HTTPVersion(major: 2, minor: 0)
+    @inlinable
+    public static var http2: HTTPVersion {
+        HTTPVersion(major: 2, minor: 0)
+    }
 
     /// HTTP/1.1
-    public static let http1_1 = HTTPVersion(major: 1, minor: 1)
+    @inlinable
+    public static var http1_1: HTTPVersion {
+        HTTPVersion(major: 1, minor: 1)
+    }
 
     /// HTTP/1.0
-    public static let http1_0 = HTTPVersion(major: 1, minor: 0)
+    @inlinable
+    public static var http1_0: HTTPVersion {
+        HTTPVersion(major: 1, minor: 0)
+    }
 
     /// HTTP/0.9 (not supported by SwiftNIO)
-    public static let http0_9 = HTTPVersion(major: 0, minor: 9)
+    @inlinable
+    public static var http0_9: HTTPVersion {
+        HTTPVersion(major: 0, minor: 9)
+    }
 }
 
 extension HTTPParserError: CustomDebugStringConvertible {

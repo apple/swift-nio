@@ -320,6 +320,9 @@ class HTTPServerClientTest: XCTestCase {
     }
 
     func testSimpleGetFileRegion() throws {
+        #if os(Windows)
+        throw XCTSkip("Sending a FileRegion over a socket is not yet supported on Windows")
+        #endif
         try testSimpleGet(.fileRegion)
     }
 
@@ -390,7 +393,7 @@ class HTTPServerClientTest: XCTestCase {
 
                 // Set the handlers that are appled to the accepted Channels
                 .childChannelInitializer { channel in
-                    // Ensure we don't read faster then we can write by adding the BackPressureHandler into the pipeline.
+                    // Ensure we don't read faster than we can write by adding the BackPressureHandler into the pipeline.
                     channel.eventLoop.makeCompletedFuture {
                         let sync = channel.pipeline.syncOperations
                         try sync.configureHTTPServerPipeline(withPipeliningAssistance: false)
@@ -441,6 +444,9 @@ class HTTPServerClientTest: XCTestCase {
     }
 
     func testSimpleGetChunkedEncodingFileRegion() throws {
+        #if os(Windows)
+        throw XCTSkip("Sending a FileRegion over a socket is not yet supported on Windows")
+        #endif
         try testSimpleGetChunkedEncoding(.fileRegion)
     }
 
@@ -462,7 +468,7 @@ class HTTPServerClientTest: XCTestCase {
 
                 // Set the handlers that are appled to the accepted Channels
                 .childChannelInitializer { channel in
-                    // Ensure we don't read faster then we can write by adding the BackPressureHandler into the pipeline.
+                    // Ensure we don't read faster than we can write by adding the BackPressureHandler into the pipeline.
                     channel.pipeline.configureHTTPServerPipeline(withPipeliningAssistance: false).flatMap {
                         channel.eventLoop.makeCompletedFuture {
                             let httpHandler = SimpleHTTPServer(mode)
@@ -514,6 +520,9 @@ class HTTPServerClientTest: XCTestCase {
     }
 
     func testSimpleGetTrailersFileRegion() throws {
+        #if os(Windows)
+        throw XCTSkip("Sending a FileRegion over a socket is not yet supported on Windows")
+        #endif
         try testSimpleGetTrailers(.fileRegion)
     }
 
@@ -534,7 +543,7 @@ class HTTPServerClientTest: XCTestCase {
 
                 // Set the handlers that are appled to the accepted Channels
                 .childChannelInitializer { channel in
-                    // Ensure we don't read faster then we can write by adding the BackPressureHandler into the pipeline.
+                    // Ensure we don't read faster than we can write by adding the BackPressureHandler into the pipeline.
                     channel.pipeline.configureHTTPServerPipeline(withPipeliningAssistance: true).flatMap {
                         channel.eventLoop.makeCompletedFuture {
                             let httpHandler = SimpleHTTPServer(.byteBuffer)
@@ -653,6 +662,9 @@ class HTTPServerClientTest: XCTestCase {
     }
 
     func testMassiveResponseFileRegion() throws {
+        #if os(Windows)
+        throw XCTSkip("Sending a FileRegion over a socket is not yet supported on Windows")
+        #endif
         try testMassiveResponse(.fileRegion)
     }
 
@@ -677,7 +689,7 @@ class HTTPServerClientTest: XCTestCase {
 
                 // Set the handlers that are appled to the accepted Channels
                 .childChannelInitializer { channel in
-                    // Ensure we don't read faster then we can write by adding the BackPressureHandler into the pipeline.
+                    // Ensure we don't read faster than we can write by adding the BackPressureHandler into the pipeline.
                     channel.pipeline.configureHTTPServerPipeline(withPipeliningAssistance: false).flatMap {
                         channel.eventLoop.makeCompletedFuture {
                             let httpHandler = SimpleHTTPServer(mode)

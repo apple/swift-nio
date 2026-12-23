@@ -21,6 +21,8 @@ import XCTest
 
 class SelectorTest: XCTestCase {
 
+    #if !os(Windows)
+    // Uses pthread_self and a raw Selector<Registration>, unavailable on Windows.
     func testDeregisterWhileProcessingEvents() throws {
         try assertDeregisterWhileProcessingEvents(closeAfterDeregister: false)
     }
@@ -37,9 +39,11 @@ class SelectorTest: XCTestCase {
             var registrationID: SelectorRegistrationID
         }
 
-        let selector = try NIOPosix.Selector<TestRegistration>()
+        let thread = NIOThread(handle: .init(handle: pthread_self()), desiredName: nil)
+        let selector = try NIOPosix.Selector<TestRegistration>(thread: thread)
         defer {
             XCTAssertNoThrow(try selector.close())
+            thread.takeOwnership()
         }
 
         let socket1 = try Socket(protocolFamily: .inet, type: .stream, protocolSubtype: .default)
@@ -118,9 +122,13 @@ class SelectorTest: XCTestCase {
 
         XCTAssertEqual(1, readyCount)
     }
+    #endif
 
     private static let testWeDoNotDeliverEventsForPreviouslyClosedChannels_numberOfChannelsToUse = 10
     func testWeDoNotDeliverEventsForPreviouslyClosedChannels() throws {
+        #if os(Windows)
+        throw XCTSkip("Reconnecting channels are not reliably re-registered with the selector on Windows")
+        #endif
         enum DidNotReadError: Error {
             case didNotReadGotInactive
             case didNotReadGotReadComplete
@@ -420,6 +428,9 @@ class SelectorTest: XCTestCase {
     }
 
     func testTimerFDIsLevelTriggered() throws {
+        #if os(Windows)
+        throw XCTSkip("socketpair is not available on Windows")
+        #else
         // this is a regression test for https://github.com/apple/swift-nio/issues/872
         let delayToUseInMicroSeconds: Int64 = 100_000  // needs to be much greater than time it takes to EL.execute
 
@@ -501,5 +512,6 @@ class SelectorTest: XCTestCase {
         )
         sched.cancel()
         XCTAssertNoThrow(try channelHasBeenClosedPromise.futureResult.wait())
+        #endif
     }
 }

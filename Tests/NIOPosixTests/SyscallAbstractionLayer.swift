@@ -55,6 +55,9 @@ import XCTest
 
 @testable import NIOPosix
 
+// The SAL harness is built around CInt file descriptors; on Windows socket
+// handles are UInt64, which is out of scope to reconcile. Gate the whole body.
+#if !os(Windows)
 internal enum SAL {
     fileprivate static let defaultTimeout: Double = 5
     private static let debugTests: Bool = false
@@ -237,11 +240,16 @@ internal class HookedSelector: NIOPosix.Selector<NIORegistration>, UserKernelInt
     fileprivate let kernelToUser: LockedBox<KernelToUser>
     fileprivate let wakeups: LockedBox<()>
 
-    init(userToKernel: LockedBox<UserToKernel>, kernelToUser: LockedBox<KernelToUser>, wakeups: LockedBox<()>) throws {
+    init(
+        userToKernel: LockedBox<UserToKernel>,
+        kernelToUser: LockedBox<KernelToUser>,
+        wakeups: LockedBox<()>,
+        thread: NIOThread
+    ) throws {
         self.userToKernel = userToKernel
         self.kernelToUser = kernelToUser
         self.wakeups = wakeups
-        try super.init()
+        try super.init(thread: thread)
         self.lifecycleState = .open
     }
 
@@ -1141,3 +1149,4 @@ struct SyscallAssertions: @unchecked Sendable {
         try self.selector.assertParkedRightNow(file: file, line: line)
     }
 }
+#endif
