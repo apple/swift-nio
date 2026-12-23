@@ -1956,12 +1956,14 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
             )
         )
         let data = HTTPServerRequestPart.body(channel.allocator.buffer(string: "hello"))
+        let reentrantHead = HTTPServerRequestPart.head(HTTPRequestHead(version: .http1_1, method: .GET, uri: "/"))
 
         XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(handler))
 
         let upgradeResult = NIOLockedValueBox<Result<Bool, any Error>?>(nil)
-        handler.upgradeResultFuture.whenComplete { result in
+        handler.upgradeResultFuture.whenComplete { [channel] result in
             upgradeResult.withLockedValue { $0 = result }
+            channel.pipeline.fireChannelRead(reentrantHead)
         }
 
         XCTAssertThrowsError(try channel.writeInbound(data)) { error in
@@ -1972,25 +1974,36 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
             XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
         }
         try channel.pipeline.assertDoesNotContain(handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self)
+        XCTAssertNoThrow(
+            XCTAssertEqual(reentrantHead, try channel.readInbound(as: HTTPServerRequestPart.self))
+        )
     }
 
-    /// Builds a `POST` request head that asks to upgrade to `myproto`.
     private func makeUpgradingPOSTHead() -> HTTPServerRequestPart {
         var headers = HTTPHeaders()
         headers.add(name: "Upgrade", value: "myproto")
         headers.add(name: "Connection", value: "upgrade")
-        headers.add(name: "Content-Length", value: "5")
         return .head(HTTPRequestHead(version: .http1_1, method: .POST, uri: "/", headers: headers))
     }
 
-    func testTypedUpgradeHandlerBarfsOnBodyWhileAwaitingUpgrader() throws {
+    /// Sends an upgrade request head, then `invalidPart` while the handler is either in `.awaitingUpgrader`
+    /// (`buildUpgradeResponse` still pending) or `.upgraderReady`. Failing the upgrade re-enters the
+    /// handler with everything that would resurrect the upgrade if the state machine had not finished.
+    private func assertInvalidOrderingFailsUpgrade(
+        awaitingUpgrader: Bool,
+        invalidPart: HTTPServerRequestPart,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
         let channel = EmbeddedChannel()
         defer {
-            XCTAssertEqual(true, try? channel.finish().isClean)
+            XCTAssertEqual(true, try? channel.finish().isClean, file: file, line: line)
         }
 
-        // The upgrader's buildUpgradeResponse stays pending, so the handler sits in `.awaitingUpgrader`.
         let buildResponsePromise = channel.eventLoop.makePromise(of: HTTPHeaders.self)
+        if !awaitingUpgrader {
+            buildResponsePromise.succeed(HTTPHeaders())
+        }
         let handler = NIOTypedHTTPServerUpgradeHandler<Bool>(
             httpEncoder: HTTPResponseEncoder(),
             extraHTTPHandlers: [],
@@ -2000,93 +2013,72 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
                         forProtocol: "myproto",
                         requiringHeaders: [],
                         buildUpgradeResponseFuture: { _, _ in buildResponsePromise.futureResult },
-                        onUpgradeComplete: { _ in XCTFail("upgrade called") }
+                        onUpgradeComplete: { _ in XCTFail("upgrade called", file: file, line: line) }
                     )
                 ],
                 notUpgradingCompletionHandler: { channel in
-                    XCTFail("notUpgradingCompletionHandler called")
+                    XCTFail("notUpgradingCompletionHandler called", file: file, line: line)
                     return channel.eventLoop.makeSucceededFuture(false)
                 }
             )
         )
-        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(handler))
-
-        let upgradeResult = NIOLockedValueBox<Result<Bool, any Error>?>(nil)
-        handler.upgradeResultFuture.whenComplete { result in
-            upgradeResult.withLockedValue { $0 = result }
-            // Re-enter while the handler is still in the pipeline: resolving the pending
-            // buildUpgradeResponse must not resurrect the upgrade after it has failed.
-            buildResponsePromise.succeed(HTTPHeaders())
-        }
-
-        XCTAssertNoThrow(try channel.writeInbound(self.makeUpgradingPOSTHead()))
-        XCTAssertNil(upgradeResult.withLockedValue { $0 })
-
-        let body = HTTPServerRequestPart.body(channel.allocator.buffer(string: "hello"))
-        XCTAssertThrowsError(try channel.writeInbound(body)) { error in
-            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
-        }
-
-        XCTAssertThrowsError(try upgradeResult.withLockedValue { try $0?.get() }) { error in
-            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
-        }
-        try channel.pipeline.assertDoesNotContain(handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self)
-        // No `101 Switching Protocols` may have been sent.
-        XCTAssertNil(try channel.readOutbound(as: HTTPServerResponsePart.self))
-    }
-
-    func testTypedUpgradeHandlerBarfsOnBodyWhileUpgraderReady() throws {
-        let channel = EmbeddedChannel()
-        defer {
-            XCTAssertEqual(true, try? channel.finish().isClean)
-        }
-
-        // buildUpgradeResponse succeeds immediately, so after the head the handler is in `.upgraderReady`
-        // waiting for the request end.
-        let handler = NIOTypedHTTPServerUpgradeHandler<Bool>(
-            httpEncoder: HTTPResponseEncoder(),
-            extraHTTPHandlers: [],
-            upgradeConfiguration: .init(
-                upgraders: [
-                    SuccessfulUpgrader(
-                        forProtocol: "myproto",
-                        requiringHeaders: [],
-                        onUpgradeComplete: { _ in XCTFail("upgrade called") }
-                    )
-                ],
-                notUpgradingCompletionHandler: { channel in
-                    XCTFail("notUpgradingCompletionHandler called")
-                    return channel.eventLoop.makeSucceededFuture(false)
-                }
-            )
-        )
-        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(handler))
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.addHandler(handler), file: file, line: line)
 
         let upgradeResult = NIOLockedValueBox<Result<Bool, any Error>?>(nil)
         handler.upgradeResultFuture.whenComplete { [channel] result in
             upgradeResult.withLockedValue { $0 = result }
-            // Re-enter while the handler is still in the pipeline: delivering the request end now
-            // must not start the upgrade, because it has already failed.
+            if awaitingUpgrader {
+                // Only moves `.awaitingUpgrader` to `.upgraderReady`; the `.end` below completes the upgrade.
+                buildResponsePromise.succeed(HTTPHeaders())
+            }
             channel.pipeline.fireChannelRead(HTTPServerRequestPart.end(nil))
         }
 
-        XCTAssertNoThrow(try channel.writeInbound(self.makeUpgradingPOSTHead()))
-        XCTAssertNil(upgradeResult.withLockedValue { $0 })
+        XCTAssertNoThrow(try channel.writeInbound(self.makeUpgradingPOSTHead()), file: file, line: line)
+        XCTAssertNil(upgradeResult.withLockedValue { $0 }, file: file, line: line)
 
-        let body = HTTPServerRequestPart.body(channel.allocator.buffer(string: "hello"))
-        XCTAssertThrowsError(try channel.writeInbound(body)) { error in
-            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
+        XCTAssertThrowsError(try channel.writeInbound(invalidPart), file: file, line: line) { error in
+            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors, file: file, line: line)
         }
 
-        XCTAssertThrowsError(try upgradeResult.withLockedValue { try $0?.get() }) { error in
-            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors)
+        XCTAssertThrowsError(try upgradeResult.withLockedValue { try $0?.get() }, file: file, line: line) { error in
+            XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors, file: file, line: line)
         }
         try channel.pipeline.assertDoesNotContain(handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self)
-        // The re-entrant `.end` is passed through untouched, and no `101 Switching Protocols` was sent.
         XCTAssertNoThrow(
-            XCTAssertEqual(.end(nil), try channel.readInbound(as: HTTPServerRequestPart.self))
+            XCTAssertEqual(.end(nil), try channel.readInbound(as: HTTPServerRequestPart.self)),
+            file: file,
+            line: line
         )
-        XCTAssertNil(try channel.readOutbound(as: HTTPServerResponsePart.self))
+        XCTAssertNil(try channel.readOutbound(as: HTTPServerResponsePart.self), file: file, line: line)
+    }
+
+    func testTypedUpgradeHandlerBarfsOnBodyWhileAwaitingUpgrader() throws {
+        try self.assertInvalidOrderingFailsUpgrade(
+            awaitingUpgrader: true,
+            invalidPart: .body(ByteBuffer(string: "hello"))
+        )
+    }
+
+    func testTypedUpgradeHandlerBarfsOnHeadWhileAwaitingUpgrader() throws {
+        try self.assertInvalidOrderingFailsUpgrade(
+            awaitingUpgrader: true,
+            invalidPart: .head(HTTPRequestHead(version: .http1_1, method: .GET, uri: "/"))
+        )
+    }
+
+    func testTypedUpgradeHandlerBarfsOnBodyWhileUpgraderReady() throws {
+        try self.assertInvalidOrderingFailsUpgrade(
+            awaitingUpgrader: false,
+            invalidPart: .body(ByteBuffer(string: "hello"))
+        )
+    }
+
+    func testTypedUpgradeHandlerBarfsOnHeadWhileUpgraderReady() throws {
+        try self.assertInvalidOrderingFailsUpgrade(
+            awaitingUpgrader: false,
+            invalidPart: .head(HTTPRequestHead(version: .http1_1, method: .GET, uri: "/"))
+        )
     }
 
     // - MARK: The following tests are all overridden from the base class since they slightly differ in behaviour
