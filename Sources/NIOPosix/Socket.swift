@@ -228,11 +228,7 @@ class Socket: BaseSocket, SocketProtocol {
     /// - Throws: An `IOError` if the operation failed.
     func read(pointer: UnsafeMutableRawBufferPointer) throws -> IOResult<Int> {
         try withUnsafeHandle { (handle) -> IOResult<Int> in
-            #if os(Windows)
-            try Windows.recv(socket: handle, pointer: pointer.baseAddress!, size: Int32(pointer.count), flags: 0)
-            #else
-            try Posix.read(descriptor: handle, pointer: pointer.baseAddress!, size: pointer.count)
-            #endif
+            try NIOBSDSocket.recv(socket: handle, buffer: pointer.baseAddress!, length: pointer.count)
         }
     }
 
