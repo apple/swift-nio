@@ -102,17 +102,19 @@ void *replacement_malloc_zone_valloc(malloc_zone_t *zone, size_t size) {
 
 void *replacement_malloc_zone_realloc(malloc_zone_t *zone, void *ptr, size_t size) {
     if (0 == size) {
-        replacement_free(ptr);
+        if (ptr) {
+            replacement_malloc_zone_free(zone, ptr);
+        }
         return NULL;
     }
     if (!ptr) {
-        return replacement_malloc(size);
+        return replacement_malloc_zone_malloc(zone, size);
     }
     inc_free_counter();
     inc_malloc_counter();
     add_malloc_bytes_counter((intptr_t)size);
 
-    JUMP_INTO_LIBC_FUN(realloc, ptr, size);
+    JUMP_INTO_LIBC_FUN(malloc_zone_realloc, zone, ptr, size);
 }
 
 void *replacement_malloc_zone_memalign(malloc_zone_t *zone, size_t alignment, size_t size) {
