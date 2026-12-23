@@ -49,3 +49,11 @@ rather than return `.notUpgraded`.
 > ``NIOAsyncChannel``. If task cancellation races with a succeeding upgrade,
 > abandoning the future drops the newly created ``NIOAsyncChannel`` without
 > calling `executeThenClose`, triggering a `preconditionFailure` on `deinit`.
+
+### Multiplexing protocols
+
+Multiplexing protocols — such as HTTP/2 in
+[swift-nio-http2](https://github.com/apple/swift-nio-http2) — follow the same
+typed async pattern: after protocol negotiation, they expose a typed
+asynchronous interface for consuming inbound child streams and opening outbound
+streams as ``NIOAsyncChannel`` instances.
