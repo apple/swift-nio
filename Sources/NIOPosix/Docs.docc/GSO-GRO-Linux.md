@@ -98,6 +98,6 @@ Check for GSO and GRO support at runtime using the `System` APIs from `NIOCore`:
 
 ### Error handling
 
-Error handling for GSO and GRO is similar to standard datagram error handling, with one key difference: a single promise can't report individualized errors for each datagram within a superbuffer. The kernel returns a single status for a send or receive covering multiple datagrams, and split writes may not affect _all_ datagrams in the superbuffer. If the _final_ superbuffer write succeeds, the promise succeeds even if earlier writes failed.
+Error handling for GSO and GRO is similar to standard datagram error handling, with one key difference: a single promise can't report individualized errors for each datagram within a superbuffer. Because the kernel returns only one status per send or receive, a single return code covers multiple datagrams — but not necessarily _all_ datagrams in the superbuffer, since writes can be split across multiple syscalls. As a result, if the _final_ superbuffer write succeeds, the promise succeeds even if an earlier write failed.
 
 If you try to use GSO on an unsupported platform without checking support first, the promise fails with `.operationUnsupported` and no writes occur.
