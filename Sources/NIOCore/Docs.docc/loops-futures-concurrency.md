@@ -220,3 +220,48 @@ This isolated view can be obtained by calling ``EventLoop/assumeIsolated()``.
     
     When using an ``EventLoop`` as a custom actor executor, this API can be used to retrieve
     a value that region based isolation will then allow to be sent to another domain.
+
+## NIOAny deprecations and Sendable values
+
+In NIO 2.78.0, several methods that take ``NIOAny`` as a parameter began
+emitting deprecation warnings. These deprecation warnings stand in for the
+concurrency warnings you would otherwise encounter under Swift 6.
+
+The deprecated methods are defined on ``ChannelOutboundInvoker`` and
+``ChannelInboundInvoker``. You most commonly encounter them when calling
+outbound methods on ``Channel`` (which conforms to ``ChannelOutboundInvoker``)
+or inbound and outbound methods on ``ChannelPipeline`` (which conforms to
+``ChannelInvoker``). Because those methods can be called both on and off the
+``EventLoop`` to which a ``Channel`` is bound, they may send the value across an
+isolation boundary into the ``EventLoop``. That requires the value to be
+`Sendable` (or transferred with `sending`), and ``NIOAny`` cannot conform to
+`Sendable`.
+
+By contrast, ``ChannelHandlerContext`` also conforms to ``ChannelInvoker``, but
+its ``NIOAny`` methods are intentionally not deprecated because
+``ChannelHandlerContext`` is not `Sendable` and is confined to its
+``EventLoop``.
+
+For most call sites, remove the ``NIOAny`` wrapper and call the generic
+`Sendable` overload instead, which wraps the value in ``NIOAny`` for you:
+
+- ``Channel`` provides generic `Sendable` replacements for all five outbound
+  ``NIOAny`` methods (`write`, `writeAndFlush`, and their `promise:` and
+  `async` variants).
+- ``ChannelPipeline`` provides generic `Sendable` overloads for
+  `fireChannelRead(_:)`, `write(_:promise:)`, and `writeAndFlush(_:promise:)`.
+  For `EventLoopFuture`-returning or `async` writes, call the method on
+  ``Channel`` or pass an explicit promise.
+
+When you need to pass a non-`Sendable` value into the pipeline, use the
+``NIOAny``-taking methods on ``ChannelPipeline/SynchronousOperations``,
+accessed through ``ChannelPipeline/syncOperations`` (these still require
+wrapping the value in ``NIOAny``).
+
+> Important: Neither the Swift compiler nor ``ChannelPipeline/syncOperations``
+> enforces event-loop isolation at compile time or in release builds (its
+> methods only assert in debug builds). You must already be executing on the
+> channel's ``EventLoop`` before calling `syncOperations`. If a non-`Sendable`
+> value originates off the event loop and isn't shared elsewhere, transfer it
+> onto the loop with ``NIOLoopBound`` (`NIOLoopBound(sending:eventLoop:)`)
+> inside `channel.eventLoop.execute { ... }`.

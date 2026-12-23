@@ -11,8 +11,9 @@ Define platform-independent event loops, channels, and byte buffers for SwiftNIO
 ### Articles
 
 - <doc:swift-concurrency>
-- <doc:ByteBuffer-lengthPrefix>
+- <doc:dynamic-pipeline-upgrades>
 - <doc:loops-futures-concurrency>
+- <doc:ByteBuffer-lengthPrefix>
 
 ### Event loops and event loop groups
 
