@@ -291,6 +291,58 @@ final class SocketChannelTest: XCTestCase {
         }
     }
 
+    func testRemoteHalfClosureLeavesOutputOpen() throws {
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            try receiver.setOption(.allowRemoteHalfClosure, value: true).wait()
+
+            let inputClosed = receiver.eventLoop.makePromise(of: Void.self)
+            try receiver.pipeline.addHandler(
+                FulfillOnFirstEventHandler(userInboundEventTriggeredPromise: inputClosed)
+            ).wait()
+            let received = sender.eventLoop.makePromise(of: Void.self)
+            try sender.pipeline.addHandler(FulfillOnFirstEventHandler(channelReadPromise: received)).wait()
+
+            // The peer sends FIN. That must only close the receiver's input.
+            try sender.close(mode: .output).wait()
+            try inputClosed.futureResult.wait()
+            XCTAssertTrue(receiver.isActive)
+
+            // The other direction still works.
+            try receiver.writeAndFlush(ByteBuffer(string: "X")).wait()
+            try received.futureResult.wait()
+        }
+    }
+
+    func testIdleHalfClosedChannelDoesNotKeepWakingTheEventLoop() throws {
+        try withCrossConnectedTCPChannels(forceSeparateEventLoops: true) { receiver, sender in
+            try receiver.setOption(.allowRemoteHalfClosure, value: true).wait()
+
+            let inputClosed = receiver.eventLoop.makePromise(of: Void.self)
+            try receiver.pipeline.addHandler(
+                FulfillOnFirstEventHandler(userInboundEventTriggeredPromise: inputClosed)
+            ).wait()
+            try sender.close(mode: .output).wait()
+            try inputClosed.futureResult.wait()
+
+            // Nothing is left to report for this channel, so the selector should sleep until its timeout. Allow a
+            // few early returns for wakeups that were already pending.
+            let eventLoop = try XCTUnwrap(receiver.eventLoop as? SelectableEventLoop)
+            let returns = try eventLoop.submit { () -> Int in
+                let deadline = NIODeadline.now() + .milliseconds(200)
+                var returns = 0
+                while NIODeadline.now() < deadline {
+                    try eventLoop._selector.whenReady(
+                        strategy: .blockUntilTimeout(deadline - .now()),
+                        onLoopBegin: {}
+                    ) { _ in }
+                    returns += 1
+                }
+                return returns
+            }.wait()
+            XCTAssertLessThan(returns, 10)
+        }
+    }
+
     public func testDelayedConnectSetsUpRemotePeerAddress() throws {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         defer { XCTAssertNoThrow(try group.syncShutdownGracefully()) }
