@@ -71,11 +71,11 @@ Event loops are gathered together into event loop *groups*. These groups provide
 
 In SwiftNIO, [`MultiThreadedEventLoopGroup`][mtelg] (in [NIOPosix][module-posix]) creates threads using POSIX [`pthreads`][pthreads] and runs a `SelectableEventLoop` on each thread, using [`kqueue`][kqueue] or [`epoll`][epoll] to manage file descriptor events and dispatch work. For testing, [NIOEmbedded][module-embedded] provides [`EmbeddedEventLoop`][eel], an in-memory test event loop.
 
-[`EventLoop`][el] instances are how all work runs in SwiftNIO applications. To ensure thread safety, dispatch work on SwiftNIO objects through their [`EventLoop`][el]. Understanding the event loop execution model is essential for building high-performance SwiftNIO applications.
+[`EventLoop`][el] instances own almost all other objects in a SwiftNIO application and are how all work runs. To ensure thread safety, dispatch work on SwiftNIO objects through their [`EventLoop`][el]. Understanding the event loop execution model is essential for building high-performance SwiftNIO applications.
 
 ##### Channels, channel handlers, channel pipelines, and channel contexts
 
-While [`EventLoop`][el] instances are central to SwiftNIO, you'll spend most of your time working with [`Channel`][c] and [`ChannelHandler`][ch] types.
+While [`EventLoop`][el] instances are central to SwiftNIO, you rarely interact with them directly beyond creating [`EventLoopPromise`][elp] instances and scheduling work. Most of your time goes into working with [`Channel`][c] and [`ChannelHandler`][ch] types.
 
 Almost every file descriptor in a SwiftNIO program is owned by a single [`Channel`][c], which manages its lifetime and processes its inbound and outbound events whenever the event loop notifies it.
 
@@ -85,11 +85,13 @@ A [`ChannelPipeline`][cp] is an ordered sequence of [`ChannelHandler`][ch] objec
 
 Each [`ChannelHandler`][ch] is an inbound handler, an outbound handler, or both. Inbound handlers process “inbound” events such as socket reads and remote closes; outbound handlers process “outbound” events such as writes, connection attempts, and local closes.
 
-Read events flow from the front of the pipeline to the back, and write events flow from the back to the front. Any handler can emit inbound or outbound events to the next handler in the chain, letting you split reads, coalesce writes, delay connections, and compose small, reusable transformations.
+Read events flow from the front of the pipeline to the back, and write events flow from the back to the front. Any handler can emit inbound or outbound events to the next handler in the chain, letting you split reads, coalesce writes, delay connections, and perform arbitrary transformations.
 
-Each [`ChannelHandler`][ch] tracks its position in a [`ChannelPipeline`][cp] through a [`ChannelHandlerContext`][chc], which holds references to the previous and next handlers in the pipeline.
+[`ChannelHandler`][ch] types are designed as small, reusable components, each performing one specific data transformation. Keeping handlers focused lets you compose them flexibly and promotes encapsulation and reuse.
 
-SwiftNIO ships with built-in [`ChannelHandler`][ch] types (such as HTTP parsing) and [`Channel`][c] implementations: `ServerSocketChannel` for accepting inbound connections, `SocketChannel` for TCP connections, and `DatagramChannel` for UDP sockets (all in [NIOPosix][module-posix]), plus [`EmbeddedChannel`][ec] for testing (in [NIOEmbedded][module-embedded]).
+Each [`ChannelHandler`][ch] tracks its position in a [`ChannelPipeline`][cp] through a [`ChannelHandlerContext`][chc]. The context holds references to the previous and next handlers in the pipeline, ensuring a handler can always emit events while it remains in the pipeline.
+
+SwiftNIO ships with built-in [`ChannelHandler`][ch] types (such as HTTP parsing) and [`Channel`][c] implementations: `ServerSocketChannel` for accepting inbound connections, `SocketChannel` for TCP connections, and `DatagramChannel` for UDP sockets (all in [NIOPosix][module-posix]), plus [`EmbeddedChannel`][ec] and [`NIOAsyncTestingChannel`][atc] for testing (in [NIOEmbedded][module-embedded]). For high-performance applications, place as much logic as possible inside [`ChannelHandler`][ch] implementations to avoid thread context-switching overhead.
 
 ###### A note on blocking
 
