@@ -905,7 +905,7 @@ public final class EmbeddedChannel: Channel {
     public func finish(acceptAlreadyClosed: Bool) throws -> LeftOverState {
         self.embeddedEventLoop.checkCorrectThread()
         do {
-            try close().wait()
+            try self.synchronousResult(of: close())
         } catch let error as ChannelError {
             guard error == .alreadyClosed && acceptAlreadyClosed else {
                 throw error
@@ -1047,8 +1047,27 @@ public final class EmbeddedChannel: Channel {
     @inlinable
     @discardableResult public func writeOutbound<T>(_ data: T) throws -> BufferState {
         self.embeddedEventLoop.checkCorrectThread()
-        try self.writeAndFlush(data).wait()
+        try self.synchronousResult(of: self.writeAndFlush(data))
         return self.channelcore.outboundBuffer.isEmpty ? .empty : .full(Array(self.channelcore.outboundBuffer))
+    }
+
+    /// Returns the result of a channel operation that completes synchronously.
+    ///
+    /// `EventLoopFuture.wait()` always traps on WASI because the main thread must not block there. `EmbeddedChannel`
+    /// completes its operations synchronously, so on WASI the result is read without waiting.
+    @usableFromInline
+    func synchronousResult(of future: EventLoopFuture<Void>) throws {
+        #if os(WASI)
+        guard let result = future.assumeIsolated().result else {
+            fatalError(
+                "The EmbeddedChannel operation did not complete synchronously and WASI cannot wait for it. "
+                    + "Start the operation with a promise and run the embedded event loop instead."
+            )
+        }
+        try result.get()
+        #else
+        try future.wait()
+        #endif
     }
 
     /// This method will throw the error that is stored in the `EmbeddedChannel` if any.
@@ -1105,7 +1124,7 @@ public final class EmbeddedChannel: Channel {
         try! self._pipeline.syncOperations.addHandlers(handlers)
 
         // This will never throw...
-        try! register().wait()
+        try! self.synchronousResult(of: register())
         self.embeddedEventLoop.checkCorrectThread()
     }
 
