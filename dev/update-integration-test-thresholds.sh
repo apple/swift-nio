@@ -62,23 +62,14 @@ map_version() {
     check_line=$1
 
     case "$check_line" in
-        *"(5.8)"*)
-            echo "5.8"
-            ;;
-        *"(5.10)"*)
-            echo "5.10"
-            ;;
-        *"(6.0)"*)
-            echo "6.0"
-            ;;
-        *"(6.1)"*)
-            echo "6.1"
-            ;;
         *"(6.2)"*)
             echo "6.2"
             ;;
-        *"(nightly-6.1)"*)
-            echo "nightly-6.1"
+        *"(6.3)"*)
+            echo "6.3"
+            ;;
+        *"(6.4)"*)
+            echo "6.4"
             ;;
         *"(nightly-next)"*)
             echo "nightly-next"
@@ -168,7 +159,7 @@ parse_check_for_pr() {
 extract_version_from_check_line() {
     check_line=$1
 
-    # Extract version from job name like "Integration tests / Linux (6.0)" or "X Integration tests / Linux (6.0) in 22m31s (ID 123)"
+    # Extract version from job name like "Integration tests / Linux (6.2)" or "X Integration tests / Linux (6.2) in 22m31s (ID 123)"
     if version=$(map_version "$check_line"); then
         echo "$version"
         return 0

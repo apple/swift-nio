@@ -15,12 +15,14 @@ jobs:
     # Workaround https://github.com/nektos/act/issues/1875
     uses: apple/swift-nio/.github/workflows/unit_tests.yml@main
     with:
-      linux_6_1_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
+      linux_6_1_enabled: false
       linux_6_2_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
       linux_6_3_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
+      linux_6_4_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
       linux_nightly_next_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
       linux_nightly_main_arguments_override: "--explicit-target-dependency-import-check error"
       windows_6_3_enabled: true
+      windows_6_4_enabled: true
       windows_nightly_next_enabled: true
       windows_nightly_main_enabled: true
 
@@ -28,6 +30,8 @@ jobs:
     name: Cxx interop
     # Workaround https://github.com/nektos/act/issues/1875
     uses: apple/swift-nio/.github/workflows/cxx_interop.yml@main
+    with:
+      linux_6_1_enabled: false
 
   benchmarks:
     name: Benchmarks
@@ -35,6 +39,7 @@ jobs:
     uses: apple/swift-nio/.github/workflows/benchmarks.yml@main
     with:
       benchmark_package_path: "Benchmarks"
+      linux_6_1_enabled: false
 
   construct-integration-test-matrix:
     name: Construct integration test matrix
@@ -86,6 +91,7 @@ jobs:
     with:
       runner_pool: nightly
       build_scheme: swift-nio-Package
+      swift_6_1_enabled: false
       debug_output_enabled: true
       macos_xcode_test_enabled: false  # Disabled because of an issue
       ios_xcode_test_enabled: true
@@ -96,3 +102,5 @@ jobs:
   release-builds:
     name: Release builds
     uses: apple/swift-nio/.github/workflows/release_builds.yml@main
+    with:
+      linux_6_1_enabled: false

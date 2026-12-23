@@ -18,7 +18,7 @@ import Testing
 
 // Exit tests are available on macOS, Linux, FreeBSD, OpenBSD, and Windows; see
 // https://github.com/swiftlang/swift-testing/blob/main/Sources/Testing/Testing.docc/exit-testing.md
-#if compiler(>=6.2) && (os(macOS) || os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Windows))
+#if os(macOS) || os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Windows)
 @Suite struct ByteBufferCrashTests {
 
     @Test func copyBytesToIndexExceedingUInt32Max() async {
@@ -93,20 +93,15 @@ import Testing
         }
     }
 
-    @Test(
-        // Allocating ~4GB is slow, so this test is opt-in via a truthy SWIFTNIO_RUN_SLOW_TESTS.
-        .disabled(
-            if: !slowTestsEnabled(),
-            "Set SWIFTNIO_RUN_SLOW_TESTS to run this slow (~4GB of memory written) test"
-        ),
-        .disabled(if: MemoryLayout<Int>.size < 8, "Doesn't work on 32-bit machines")
-    )
+    @Test(.disabled(if: MemoryLayout<Int>.size < 8, "Doesn't work on 32-bit machines"))
     func setBytesWithoutContigiousStorageMoreThanUInt32MaxBytes() async {
         await #expect(processExitsWith: .failure) {
-            let circularBuffer = CircularBuffer<UInt8>(repeating: 0, count: Int(UInt32.max) + 1)
+            // `Repeated` doesn't offer contiguous storage, so this takes the slow path in
+            // `setBytes` without actually having to materialise more than `UInt32.max` bytes.
+            let bytes = repeatElement(UInt8(0), count: Int(UInt32.max) + 1)
             var bb = ByteBuffer()
             bb.reserveCapacity(64)
-            bb.setBytes(circularBuffer, at: bb.writerIndex)
+            bb.setBytes(bytes, at: bb.writerIndex)
         }
     }
 
@@ -174,6 +169,29 @@ import Testing
         }
         expectCrashOutput(result, matches: #"Precondition failed: ByteBuffer capacity must be positive."#)
     }
+
+    @Test func slicingByteBufferViewPastItsEnd() async {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            var buffer = ByteBufferAllocator().buffer(capacity: 64)
+            buffer.writeString("hello world")
+            let view = buffer.readableBytesView
+            // The bytes after the writer index are not part of the view.
+            _ = view[view.startIndex..<(view.endIndex + 1)]
+        }
+        expectCrashOutput(result, matches: #"Fatal error: range 0\.\.<12 out of range 0\.\.<11"#)
+    }
+
+    @Test func slicingByteBufferViewBeforeItsStart() async {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            var buffer = ByteBufferAllocator().buffer(capacity: 64)
+            buffer.writeString("hello world")
+            buffer.moveReaderIndex(forwardBy: 6)
+            let view = buffer.readableBytesView
+            // The bytes before the reader index are not part of the view.
+            _ = view[0..<view.endIndex]
+        }
+        expectCrashOutput(result, matches: #"Fatal error: range 0\.\.<11 out of range 6\.\.<11"#)
+    }
 }
 
 /// Assert that a completed exit test crashed with a message on its standard
@@ -211,16 +229,5 @@ private func isDebugAssertConfiguration() -> Bool {
         }()
     )
     return isDebugAssert
-}
-
-/// Whether opt-in slow tests should run, gated on a truthy `SWIFTNIO_RUN_SLOW_TESTS`
-/// environment variable. Unset (the default) means slow tests do not run.
-private func slowTestsEnabled() -> Bool {
-    switch ProcessInfo.processInfo.environment["SWIFTNIO_RUN_SLOW_TESTS"]?.lowercased() {
-    case "true", "y", "yes", "on", "1":
-        return true
-    default:
-        return false
-    }
 }
 #endif

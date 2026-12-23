@@ -108,7 +108,7 @@ public final class SystemFileHandle: Sendable {
     /// - Parameters:
     ///   - descriptor: The open file descriptor.
     ///   - path: The path to the file used to open the descriptor.
-    ///   - executor: The executor which system calls will be performed on.
+    ///   - threadPool: The thread pool on which system calls will be performed.
     @_spi(Testing)
     public init(
         takingOwnershipOf descriptor: FileDescriptor,
@@ -703,95 +703,72 @@ extension SystemFileHandle.SendableView {
         to desiredPath: FilePath,
         exclusive: Bool
     ) -> Result<Void, FileSystemError> {
-        func linkAtEmptyPath() -> Result<Void, Errno> {
+        func linkUnnamedFile(to path: FilePath) -> Result<Void, Errno> {
             Syscall.linkAt(
                 from: "",
                 relativeTo: descriptor,
-                to: desiredPath,
+                to: path,
                 relativeTo: .currentWorkingDirectory,
                 flags: [.emptyPath]
-            )
-        }
-
-        func linkAtProcFS() -> Result<Void, Errno> {
-            Syscall.linkAt(
-                from: FilePath("/proc/self/fd/\(descriptor.rawValue)"),
-                relativeTo: .currentWorkingDirectory,
-                to: desiredPath,
-                relativeTo: .currentWorkingDirectory,
-                flags: [.followSymbolicLinks]
-            )
-        }
-
-        let result: Result<Void, FileSystemError>
-
-        switch linkAtEmptyPath() {
-        case .success:
-            result = .success(())
-
-        case .failure(.fileExists) where !exclusive:
-            // File exists and materialization _isn't_ exclusive. Remove the existing
-            // file and try again.
-            let removeResult = Libc.remove(desiredPath).mapError { errno in
-                FileSystemError.remove(errno: errno, path: desiredPath, location: .here())
-            }
-
-            let linkAtResult = linkAtEmptyPath().flatMapError { errno in
+            ).flatMapError { errno in
                 // ENOENT means we likely didn't have the 'CAP_DAC_READ_SEARCH' capability
                 // so try again by linking to the descriptor via procfs.
-                if errno == .noSuchFileOrDirectory {
-                    return linkAtProcFS()
-                } else {
+                guard errno == .noSuchFileOrDirectory else {
                     return .failure(errno)
                 }
-            }.mapError { errno in
+
+                return Syscall.linkAt(
+                    from: FilePath("/proc/self/fd/\(descriptor.rawValue)"),
+                    relativeTo: .currentWorkingDirectory,
+                    to: path,
+                    relativeTo: .currentWorkingDirectory,
+                    flags: [.followSymbolicLinks]
+                )
+            }
+        }
+
+        switch linkUnnamedFile(to: desiredPath) {
+        case .success:
+            return .success(())
+
+        case .failure(.fileExists) where !exclusive:
+            // A file exists and materialization _isn't_ exclusive, so it must be replaced.
+            // 'linkat' can't replace an existing file, and removing the existing file before
+            // linking again isn't atomic: the file is briefly missing, and concurrent writers
+            // can remove or link it in between. Instead, link the file to a temporary name in
+            // the same directory and rename it over the existing file, which atomically
+            // replaces it.
+            let temporaryPath = desiredPath.removingLastComponent()
+                .appending(".tmp-" + String(randomAlphaNumericOfLength: 6))
+
+            return linkUnnamedFile(to: temporaryPath).mapError { errno in
                 FileSystemError.link(
                     errno: errno,
                     from: createdPath,
-                    to: desiredPath,
+                    to: temporaryPath,
                     location: .here()
                 )
-            }
-
-            result = removeResult.flatMap { linkAtResult }
-
-        case .failure(.noSuchFileOrDirectory):
-            result = linkAtProcFS().flatMapError { errno in
-                if errno == .fileExists, !exclusive {
-                    return Libc.remove(desiredPath).mapError { errno in
-                        FileSystemError.remove(
-                            errno: errno,
-                            path: desiredPath,
-                            location: .here()
-                        )
-                    }.flatMap {
-                        linkAtProcFS().mapError { errno in
-                            FileSystemError.link(
-                                errno: errno,
-                                from: createdPath,
-                                to: desiredPath,
-                                location: .here()
-                            )
-                        }
-                    }
-                } else {
-                    let error = FileSystemError.link(
+            }.flatMap {
+                Syscall.rename(from: temporaryPath, to: desiredPath).flatMapError { errno in
+                    // Don't leave the temporary link behind.
+                    _ = Syscall.unlink(path: temporaryPath)
+                    return .failure(errno)
+                }.mapError { errno in
+                    FileSystemError.rename(
+                        "rename",
                         errno: errno,
-                        from: createdPath,
-                        to: desiredPath,
+                        oldName: temporaryPath,
+                        newName: desiredPath,
                         location: .here()
                     )
-                    return .failure(error)
                 }
             }
 
         case .failure(let errno):
-            result = .failure(
+            return .failure(
                 .link(errno: errno, from: createdPath, to: desiredPath, location: .here())
             )
         }
-
-        return result
     }
     #endif
 
@@ -1198,7 +1175,7 @@ extension SystemFileHandle: DirectoryFileHandleProtocol {
         forReadingAt path: FilePath,
         options: OpenOptions.Read
     ) async throws -> SystemFileHandle {
-        let opts = options.descriptorOptions.union(.nonBlocking)
+        let opts = options.descriptorOptions
         let handle = try await self.threadPool.runIfActive { [sendableView] in
             let handle = try sendableView._open(
                 atPath: path,
@@ -1217,7 +1194,7 @@ extension SystemFileHandle: DirectoryFileHandleProtocol {
         options: OpenOptions.Write
     ) async throws -> SystemFileHandle {
         let perms = options.permissionsForRegularFile
-        let opts = options.descriptorOptions.union(.nonBlocking)
+        let opts = options.descriptorOptions
         let handle = try await self.threadPool.runIfActive { [sendableView] in
             let handle = try sendableView._open(
                 atPath: path,
@@ -1237,7 +1214,7 @@ extension SystemFileHandle: DirectoryFileHandleProtocol {
         options: OpenOptions.Write
     ) async throws -> SystemFileHandle {
         let perms = options.permissionsForRegularFile
-        let opts = options.descriptorOptions.union(.nonBlocking)
+        let opts = options.descriptorOptions
         let handle = try await self.threadPool.runIfActive { [sendableView] in
             let handle = try sendableView._open(
                 atPath: path,

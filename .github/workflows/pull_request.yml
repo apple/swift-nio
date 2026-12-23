@@ -10,24 +10,53 @@ on:
 jobs:
   soundness:
     name: Soundness
-    uses: swiftlang/github-workflows/.github/workflows/soundness.yml@0.0.10
+    uses: swiftlang/github-workflows/.github/workflows/soundness.yml@0.0.19
     with:
       license_header_check_project_name: "SwiftNIO"
-      # Workaround https://github.com/swiftlang/swift-docc/issues/1280
-      docs_check_container_image: "swift:6.1-noble"
+      # `NIOFileSystem` and `_NIOFileSystem` are checked by `soundness-docs-filesystem` below.
+      docs_check_targets: "NIO NIOConcurrencyHelpers NIOCore NIOEmbedded NIOFoundationCompat NIOHTTP1 NIOPosix NIOTLS NIOWebSocket NIOTestUtils"
+
+  # Workaround: docs check for the FileSystem modules only, with unresolved links downgraded to warnings.
+  # On Swift 6.4+ their symbol graphs include the symbols they re-export from `swift-system`, whose doc comments contain
+  # `doc://com.apple.documentation/...` links that DocC can't resolve on Linux. The docs check always passes
+  # `--warnings-as-errors` and the diagnostic can't be told apart from a genuinely broken link, so keep this scoped to
+  # these two targets and everything else strict. Remove once this is fixed upstream and use the `soundness` job above.
+  # See https://github.com/apple/swift-system/issues/224 and https://github.com/swiftlang/swift-docc/issues/419
+  soundness-docs-filesystem:
+    name: Soundness (FileSystem docs)
+    uses: swiftlang/github-workflows/.github/workflows/soundness.yml@0.0.19
+    with:
+      docs_check_targets: "NIOFileSystem _NIOFileSystem"
+      docs_check_additional_arguments: "--Wwarning org.swift.docc.unresolvedTopicReference"
+      # `soundness.yml` has a workflow-level concurrency group with `cancel-in-progress: true`, built from the caller's
+      # workflow name, the ref and this suffix. Without a distinct suffix both `soundness` calls share one group and
+      # the later one cancels the earlier one (which cancels all of its checks).
+      concurrency_group_suffix: "filesystem-docs"
+      # Only the docs check is per-target. The other checks are repository-wide, so the `soundness` job above already
+      # runs them over these modules' files as well; disable them here so they don't run twice.
+      api_breakage_check_enabled: false
+      unacceptable_language_check_enabled: false
+      license_header_check_enabled: false
+      broken_symlink_check_enabled: false
+      format_check_enabled: false
+      shell_check_enabled: false
+      yamllint_check_enabled: false
+      python_lint_check_enabled: false
 
   unit-tests:
     name: Unit tests
     # Workaround https://github.com/nektos/act/issues/1875
     uses: apple/swift-nio/.github/workflows/unit_tests.yml@main
     with:
-      linux_6_1_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
+      linux_6_1_enabled: false
       linux_6_2_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
       linux_6_3_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
+      linux_6_4_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
       linux_nightly_next_arguments_override: "-Xswiftc -warnings-as-errors --explicit-target-dependency-import-check error"
       linux_nightly_main_arguments_override: "--explicit-target-dependency-import-check error"
-      linux_env_vars: '{"SWIFTNIO_RUN_SLOW_TESTS": "1", "SWIFTNIO_CI": "1"}'
+      linux_env_vars: '{"SWIFTNIO_CI": "1"}'
       windows_6_3_enabled: true
+      windows_6_4_enabled: true
       windows_nightly_next_enabled: true
       windows_nightly_main_enabled: true
 
@@ -37,11 +66,62 @@ jobs:
     uses: apple/swift-nio/.github/workflows/benchmarks.yml@main
     with:
       benchmark_package_path: "Benchmarks"
+      linux_6_1_enabled: false
 
   cxx-interop:
     name: Cxx interop
     # Workaround https://github.com/nektos/act/issues/1875
     uses: apple/swift-nio/.github/workflows/cxx_interop.yml@main
+    with:
+      linux_6_1_enabled: false
+
+  cmake-lists:
+    name: Check cmake lists
+    strategy:
+      fail-fast: false
+      matrix:
+        swift_version: ["6.2", "6.3", "6.4"]
+    # Workaround https://github.com/nektos/act/issues/1875
+    uses: apple/swift-nio/.github/workflows/cmake_tests.yml@main
+    with:
+      image: "swift:${{ matrix.swift_version }}-noble"
+      cmake_version: "3.29.6"
+      c_compiler: "clang"
+      cxx_compiler: "clang++"
+      update_cmake_lists_config: >-
+        {
+          "targets": [
+            { "name": "CNIOAtomics", "type": "source", "exceptions": [] },
+            { "name": "CNIOPosix", "type": "source", "exceptions": [] },
+            { "name": "CNIOLinux", "type": "source", "exceptions": [] },
+            { "name": "CNIOLLHTTP", "type": "source", "exceptions": [] },
+            { "name": "CNIODarwin", "type": "source", "exceptions": [] },
+            { "name": "CNIOSHA1", "type": "source", "exceptions": [] },
+            { "name": "CNIOOpenBSD", "type": "source", "exceptions": [] },
+            { "name": "CNIOFreeBSD", "type": "source", "exceptions": [] },
+            { "name": "CNIOWindows", "type": "source", "exceptions": [] },
+            { "name": "CNIOWASI", "type": "source", "exceptions": [] },
+            { "name": "NIOCore", "type": "source", "exceptions": [] },
+            { "name": "_NIODataStructures", "type": "source", "exceptions": [] },
+            { "name": "_NIOBase64", "type": "source", "exceptions": [] },
+            { "name": "NIOEmbedded", "type": "source", "exceptions": [] },
+            { "name": "NIOPosix", "type": "source", "exceptions": [] },
+            { "name": "NIO", "type": "source", "exceptions": [] },
+            { "name": "_NIOConcurrency", "type": "source", "exceptions": [] },
+            { "name": "NIOFoundationEssentialsCompat", "type": "source", "exceptions": [] },
+            { "name": "NIOFoundationCompat", "type": "source", "exceptions": [] },
+            { "name": "NIOConcurrencyHelpers", "type": "source", "exceptions": [] },
+            { "name": "NIOHTTP1", "type": "source", "exceptions": [] },
+            { "name": "NIOWebSocket", "type": "source", "exceptions": [] },
+            { "name": "NIOTLS", "type": "source", "exceptions": [] },
+            { "name": "NIOTestUtils", "type": "source", "exceptions": [] },
+            { "name": "NIOFS", "type": "source", "exceptions": [] },
+            { "name": "NIOFSFoundationCompat", "type": "source", "exceptions": [] },
+            { "name": "_NIOFileSystem", "type": "source", "exceptions": [] },
+            { "name": "_NIOFileSystemFoundationCompat", "type": "source", "exceptions": [] },
+            { "name": "NIOFileSystem", "type": "source", "exceptions": [] }
+          ]
+        }
 
   construct-integration-test-matrix:
     name: Construct integration test matrix
@@ -94,7 +174,8 @@ jobs:
     with:
       runner_pool: general
       build_scheme: swift-nio-Package
-      env_vars: '{"SWIFTNIO_RUN_SLOW_TESTS": "1", "SWIFTNIO_CI": "1"}'
+      swift_6_1_enabled: false
+      env_vars: '{"SWIFTNIO_CI": "1"}'
 
   static-sdk:
     name: Static Linux Swift SDK
@@ -116,3 +197,5 @@ jobs:
   release-builds:
     name: Release builds
     uses: apple/swift-nio/.github/workflows/release_builds.yml@main
+    with:
+      linux_6_1_enabled: false

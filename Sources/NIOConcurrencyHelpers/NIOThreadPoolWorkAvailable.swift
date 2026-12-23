@@ -56,7 +56,7 @@ package struct NIOThreadPoolWorkAvailable: @unchecked Sendable {
         @usableFromInline
         let cond: UnsafeMutablePointer<pthread_cond_t?> =
             UnsafeMutablePointer.allocate(capacity: 1)
-        #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+        #elseif _runtime(_multithreaded)
         @usableFromInline
         let cond: UnsafeMutablePointer<pthread_cond_t> =
             UnsafeMutablePointer.allocate(capacity: 1)
@@ -68,7 +68,7 @@ package struct NIOThreadPoolWorkAvailable: @unchecked Sendable {
             self.workAvailable = 0
             #if os(Windows)
             InitializeConditionVariable(self.cond)
-            #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+            #elseif _runtime(_multithreaded)
             let err = pthread_cond_init(self.cond, nil)
             precondition(err == 0, "\(#function) failed in pthread_cond_init with error \(err)")
             #endif
@@ -78,7 +78,7 @@ package struct NIOThreadPoolWorkAvailable: @unchecked Sendable {
             #if os(Windows)
             // condition variables do not need to be explicitly destroyed
             self.cond.deallocate()
-            #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+            #elseif _runtime(_multithreaded)
             let err = pthread_cond_destroy(self.cond)
             precondition(err == 0, "\(#function) failed in pthread_cond_destroy with error \(err)")
             self.cond.deallocate()
@@ -150,7 +150,7 @@ package struct NIOThreadPoolWorkAvailable: @unchecked Sendable {
                     ok,
                     "\(#function) failed in SleepConditionVariableSRW with error \(GetLastError())"
                 )
-                #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+                #elseif _runtime(_multithreaded)
                 let err = pthread_cond_wait(self._storage.cond, mutex)
                 precondition(err == 0, "\(#function) failed in pthread_cond_wait with error \(err)")
                 #endif
@@ -171,14 +171,14 @@ package struct NIOThreadPoolWorkAvailable: @unchecked Sendable {
         case .signalOne:
             #if os(Windows)
             WakeConditionVariable(self._storage.cond)
-            #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+            #elseif _runtime(_multithreaded)
             let err = pthread_cond_signal(self._storage.cond)
             precondition(err == 0, "\(#function) failed in pthread_cond_signal with error \(err)")
             #endif
         case .broadcastAll:
             #if os(Windows)
             WakeAllConditionVariable(self._storage.cond)
-            #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+            #elseif _runtime(_multithreaded)
             let err = pthread_cond_broadcast(self._storage.cond)
             precondition(err == 0, "\(#function) failed in pthread_cond_broadcast with error \(err)")
             #endif

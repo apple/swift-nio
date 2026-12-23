@@ -12,8 +12,4 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if compiler(>=6.2)
 public typealias _NIOCoreSendableMetatype = SendableMetatype
-#else
-public typealias _NIOCoreSendableMetatype = Any
-#endif

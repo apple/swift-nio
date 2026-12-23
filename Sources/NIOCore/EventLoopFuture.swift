@@ -173,6 +173,9 @@ internal struct OperationPlaceholderError: Error {
 ///     some other API, create an already-resolved object with `eventLoop.makeSucceededFuture(result)`
 ///     or `eventLoop.newFailedFuture(error:)`.
 ///
+/// Completing a promise is required. Dropping an `EventLoopPromise` without calling `succeed` or `fail`
+/// is programmer error and is asserted in debug builds.
+///
 /// - Note: `EventLoopPromise` has reference semantics.
 public struct EventLoopPromise<Value> {
     /// The `EventLoopFuture` which is used by the `EventLoopPromise`. You can use it to add callbacks which are notified once the
@@ -210,7 +213,7 @@ public struct EventLoopPromise<Value> {
     ///   - value: The successful result of the operation.
     @preconcurrency
     @inlinable
-    public func succeed(_ value: Value) where Value: Sendable {
+    public func succeed(_ value: sending Value) {
         self._resolve(value: .success(value))
     }
 
@@ -262,7 +265,7 @@ public struct EventLoopPromise<Value> {
     ///   - result: The result which will be used to succeed or fail this promise.
     @preconcurrency
     @inlinable
-    public func completeWith(_ result: Result<Value, Error>) where Value: Sendable {
+    public func completeWith(_ result: sending Result<Value, Error>) {
         self._resolve(value: result)
     }
 
@@ -275,12 +278,13 @@ public struct EventLoopPromise<Value> {
     /// - Parameters:
     ///   - value: The value to fire the future with.
     @inlinable
-    internal func _resolve(value: Result<Value, Error>) where Value: Sendable {
+    internal func _resolve(value: sending Result<Value, Error>) {
         if self.futureResult.eventLoop.inEventLoop {
             self._setValue(value: value)._run()
         } else {
+            let box = NIOLoopBound(sending: value, eventLoop: self.futureResult.eventLoop)
             self.futureResult.eventLoop.execute {
-                self._setValue(value: value)._run()
+                self._setValue(value: box.value)._run()
             }
         }
     }
@@ -420,6 +424,25 @@ extension EventLoopPromise: Equatable {}
 /// or `EventLoopFuture` callbacks need to invoke a lock (either directly or in the form of `DispatchQueue`) this
 /// should be considered a code smell worth investigating: the `EventLoop`-based synchronization guarantees of
 /// `EventLoopFuture` should be sufficient to guarantee thread-safety.
+///
+/// #### Callback lifetimes
+///
+/// Developers coming from UIKit or AppKit often capture `self` weakly in closures to avoid retain cycles.
+/// That pattern is unnecessary, and usually unhelpful, for `EventLoopFuture` callbacks.
+///
+/// Future callbacks are one-shot: they run at most once. After a callback has run, NIO drops it and any
+/// references it holds. If the process exits before the future completes, the callback is discarded with it.
+/// Callbacks are therefore not a source of unbreakable retain cycles.
+///
+/// In addition, a future is not allowed to remain unsatisfiable. Dropping an `EventLoopPromise` without
+/// completing it is programmer error and is asserted in debug builds. Any object that holds a promise is
+/// responsible for completing it or transferring that responsibility. As a result, every `EventLoopFuture`
+/// callback will either run or the process will exit first.
+///
+/// Because of those two properties, capturing `self` strongly in a future callback is the correct default.
+/// A weak or unowned capture does not make the callback safer: it only adds an extra nil check, or a crash
+/// if `self` has already been released. Prefer a strong capture unless you have a specific reason to do
+/// otherwise that is independent of NIO's future lifetime rules.
 public final class EventLoopFuture<Value> {
     // TODO: Provide a tracing facility.  It would be nice to be able to set '.debugTrace = true' on any EventLoopFuture or EventLoopPromise and have every subsequent chained EventLoopFuture report the success result or failure error.  That would simplify some debugging scenarios.
     @usableFromInline
@@ -448,7 +471,7 @@ public final class EventLoopFuture<Value> {
 
     /// A EventLoopFuture<Value> that has already succeeded
     @inlinable
-    internal init(eventLoop: EventLoop, value: Value) where Value: Sendable {
+    internal init(eventLoop: EventLoop, value: sending Value) {
         self.eventLoop = eventLoop
         self._value = .success(value)
         self._callbacks = .init()
