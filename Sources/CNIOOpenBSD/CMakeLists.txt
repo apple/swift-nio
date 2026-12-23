@@ -1,9 +1,8 @@
-#!/bin/bash
 ##===----------------------------------------------------------------------===##
 ##
 ## This source file is part of the SwiftNIO open source project
 ##
-## Copyright (c) 2020 Apple Inc. and the SwiftNIO project authors
+## Copyright (c) 2026 Apple Inc. and the SwiftNIO project authors
 ## Licensed under Apache License v2.0
 ##
 ## See LICENSE.txt for license information
@@ -13,7 +12,14 @@
 ##
 ##===----------------------------------------------------------------------===##
 
-# shellcheck source=IntegrationTests/tests_01_http/defines.sh
-source defines.sh
+add_library(CNIOOpenBSD STATIC
+  "shim.c"
+)
 
-"${bin_path:?"bin_path variable not set"}/NIOCrashTester" run-all
+target_include_directories(CNIOOpenBSD PUBLIC
+  include)
+
+set_target_properties(CNIOOpenBSD PROPERTIES
+  INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include;${CMAKE_Swift_MODULE_DIRECTORY}")
+
+set_property(GLOBAL APPEND PROPERTY SWIFT_NIO_EXPORTS CNIOOpenBSD)

@@ -466,6 +466,25 @@ class HTTPRequestEncoderTests: XCTestCase {
         writtenData.assertContainsOnly("GET /uri HTTP/1.1\r\ncontent-length: 0\r\n\r\n")
     }
 
+    func testRequestVersionEncoding() throws {
+        let versions: [(HTTPVersion, String)] = [
+            (.http1_0, "HTTP/1.0"),
+            (.http1_1, "HTTP/1.1"),
+            (HTTPVersion(major: 0, minor: 1), "HTTP/0.1"),
+            (HTTPVersion(major: 2, minor: 0), "HTTP/2.0"),
+        ]
+        for (version, expectedVersion) in versions {
+            let channel = EmbeddedChannel()
+            defer {
+                XCTAssertEqual(true, try? channel.finish().isClean)
+            }
+            try channel.pipeline.syncOperations.addHandler(HTTPRequestEncoder())
+            let request = HTTPRequestHead(version: version, method: .GET, uri: "/uri")
+            try channel.writeOutbound(HTTPClientRequestPart.head(request))
+            self.assertOutboundContainsOnly(channel, "GET /uri \(expectedVersion)\r\n\r\n")
+        }
+    }
+
     private func assertOutboundContainsOnly(_ channel: EmbeddedChannel, _ expected: String) {
         XCTAssertNoThrow(
             XCTAssertNotNil(

@@ -119,7 +119,8 @@ public protocol FileSystemProtocol: Sendable {
     /// The template for the path of the temporary directory must end in at least
     /// three 'X's, which will be replaced with a unique alphanumeric combination.
     /// The template can contain intermediary directories which will be created
-    /// if they do not exist already.
+    /// if they do not exist already. The temporary directory, and any intermediary
+    /// directories created for it, are only accessible by the owner.
     ///
     /// Related system calls: `mkdir(2)`.
     ///
@@ -305,6 +306,10 @@ public protocol FileSystemProtocol: Sendable {
     /// The item at `destinationPath` is not required to exist. Note that it is possible to replace
     /// a file with a directory and vice versa. After the file or directory at `destinationPath`
     /// has been replaced, the item at `existingPath` will be removed.
+    ///
+    /// > Note: This method behaves identically to ``FileSystemProtocol/moveItem(at:to:)``, except that it will replace
+    /// the item at `destinationPath` if it already exists. The item at `existingPath` is moved to the new location and
+    /// will no longer exist at its original path.
     ///
     /// - Parameters:
     ///   - destinationPath: The path of the file or directory to replace.
