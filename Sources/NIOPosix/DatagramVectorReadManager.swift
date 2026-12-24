@@ -71,9 +71,8 @@ struct DatagramVectorReadManager {
     /// Storage to use for `cmsghdr` data when reading messages.
     private var controlMessageStorage: UnsafeControlMessageStorage
 
-    // FIXME(cory): Right now there's no good API for specifying the various parameters of multi-read, especially how
-    // it should interact with RecvByteBufferAllocator. For now I'm punting on this to see if I can get it working,
-    // but we should design it back.
+    /// The multi-read API is controlled via the `DatagramVectorReadMessageCountOption` channel option.
+    /// This option can be set on the channel to configure how many messages to read per syscall.
     fileprivate init(
         messageVector: UnsafeMutableBufferPointer<MMsgHdr>,
         ioVector: UnsafeMutableBufferPointer<IOVector>,
