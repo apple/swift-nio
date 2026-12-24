@@ -667,13 +667,18 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
             let enable = value as! ChannelOptions.Types.DatagramReceiveSegmentSize.Value
             self.receiveSegmentSize = enable
         case _ as ChannelOptions.Types.DatagramReceiveTimestamp:
-            self.receiveTimestamp = value as! Bool
-            let valueAsInt = self.receiveTimestamp ? 1 : 0
+            #if os(Windows)
+            throw ChannelError._operationUnsupported
+            #else
+            let enable = value as! ChannelOptions.Types.DatagramReceiveTimestamp.Value
+            let valueAsInt: CInt = enable ? 1 : 0
             try self.socket.setOption(
                 level: .socket,
                 name: .so_timestamp,
                 value: valueAsInt
             )
+            self.receiveTimestamp = enable
+            #endif
         default:
             try super.setOption0(option, value: value)
         }
@@ -755,7 +760,16 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
         case _ as ChannelOptions.Types.BufferedWritableBytesOption:
             return Int(self.pendingWrites.bufferedBytes) as! Option.Value
         case _ as ChannelOptions.Types.DatagramReceiveTimestamp:
-            return self.receiveTimestamp as! Option.Value
+            #if os(Windows)
+            throw ChannelError._operationUnsupported
+            #else
+            return try (
+                self.socket.getOption(
+                    level: .socket,
+                    name: .so_timestamp
+                ) != 0
+            ) as! Option.Value
+            #endif
         default:
             return try super.getOption0(option)
         }
