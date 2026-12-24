@@ -444,7 +444,11 @@ extension EventLoopPromise: Equatable {}
 /// if `self` has already been released. Prefer a strong capture unless you have a specific reason to do
 /// otherwise that is independent of NIO's future lifetime rules.
 public final class EventLoopFuture<Value> {
-    // TODO: Provide a tracing facility.  It would be nice to be able to set '.debugTrace = true' on any EventLoopFuture or EventLoopPromise and have every subsequent chained EventLoopFuture report the success result or failure error.  That would simplify some debugging scenarios.
+    #if DEBUG
+    @usableFromInline
+    internal var _debugTrace: Bool = false
+    #endif
+
     @usableFromInline
     internal var _value: Optional<Result<Value, Error>>
 
@@ -513,6 +517,24 @@ extension EventLoopFuture: Equatable {
         lhs === rhs
     }
 }
+
+#if DEBUG
+extension EventLoopFuture {
+    /// Enable debug tracing for this future.
+    public var debugTrace: Bool {
+        get { self._debugTrace }
+        set { self._debugTrace = newValue }
+    }
+}
+
+extension EventLoopPromise {
+    /// Enable debug tracing for the future associated with this promise.
+    public var debugTrace: Bool {
+        get { self.futureResult._debugTrace }
+        set { self.futureResult._debugTrace = newValue }
+    }
+}
+#endif
 
 // MARK: flatMap and map
 
@@ -969,6 +991,16 @@ extension EventLoopFuture {
         self.eventLoop.assertInEventLoop()
         if self._value == nil {
             self._value = value
+            debugOnly {
+                if self._debugTrace {
+                    switch value {
+                    case .success(let v):
+                        print("EventLoopFuture<\(String(describing: Value.self))>: resolved to success: \(String(describing: v))")
+                    case .failure(let e):
+                        print("EventLoopFuture<\(String(describing: Value.self))>: resolved to failure: \(e)")
+                    }
+                }
+            }
             let callbacks = self._callbacks
             self._callbacks = CallbackList()
             return callbacks
