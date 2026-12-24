@@ -32,15 +32,22 @@ public enum ByteToMessageDecoderError: Error {
     /// This error can be thrown by `ByteToMessageDecoder`s if there was unexpectedly some left-over data when the
     /// `ByteToMessageDecoder` was removed from the pipeline or the `Channel` was closed.
     case leftoverDataWhenDone(ByteBuffer)
+
+    /// This error can be thrown by `ByteToMessageDecoder`s if the incoming payload is larger than the max specified.
+    case payloadTooLarge
 }
 
 extension ByteToMessageDecoderError {
-    // TODO: For NIO 3, make this an enum case (or whatever best way for Errors we have come up with).
-    /// This error can be thrown by `ByteToMessageDecoder`s if the incoming payload is larger than the max specified.
-    public struct PayloadTooLargeError: Error {
-        public init() {}
+    /// Backward compatibility: use `.payloadTooLarge` case instead
+    @available(*, deprecated, renamed: "payloadTooLarge")
+    public static var PayloadTooLargeError: ByteToMessageDecoderError {
+        .payloadTooLarge
     }
 }
+
+/// Backward compatibility typealias
+@available(*, deprecated, renamed: "ByteToMessageDecoderError")
+public typealias PayloadTooLargeError = ByteToMessageDecoderError
 
 /// `ByteToMessageDecoder`s decode bytes in a stream-like fashion from `ByteBuffer` to another message type.
 ///
