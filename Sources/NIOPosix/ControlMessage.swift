@@ -233,9 +233,13 @@ struct ControlMessageParser {
             self.receiveIPv6Message(controlMessage)
         } else if controlMessage.level == Posix.SOL_UDP {
             self.receiveUDPMessage(controlMessage)
-        } else if controlMessage.level == SOL_SOCKET {
+        }
+
+        #if !os(Windows)
+        if controlMessage.level == SOL_SOCKET {
             self.receiveTimestampMessage(controlMessage)
         }
+        #endif
     }
 
     private mutating func receiveIPv4Message(_ controlMessage: UnsafeControlMessage) {
@@ -297,6 +301,7 @@ struct ControlMessageParser {
         #endif
     }
 
+    #if !os(Windows)
     private mutating func receiveTimestampMessage(_ controlMessage: UnsafeControlMessage) {
         if controlMessage.type == SCM_TIMESTAMP {
             if let data = controlMessage.data {
@@ -308,6 +313,7 @@ struct ControlMessageParser {
             }
         }
     }
+    #endif
 }
 
 extension NIOExplicitCongestionNotificationState {
