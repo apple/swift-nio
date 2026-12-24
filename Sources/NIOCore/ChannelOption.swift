@@ -244,7 +244,11 @@ extension ChannelOptions {
             public init() {}
         }
 
-        /// When set to true timestamp information will be reported through `AddressedEnvelope.Metadata`
+        /// ``DatagramReceiveTimestamp`` sets the `SO_TIMESTAMP` socket option, which makes the kernel record the
+        /// wall-clock time at which it receives each datagram. The time is reported in
+        /// `AddressedEnvelope.Metadata.wallClockReceiveTimestamp`.
+        ///
+        /// This option is only valid on datagram channels, and isn't supported on Windows or WASI.
         public struct DatagramReceiveTimestamp: ChannelOption, Sendable {
             public typealias Value = Bool
             public init() {}
