@@ -1177,7 +1177,7 @@ class DatagramChannelTests: XCTestCase {
         let expectedReads = 1
         let reads = try receiveChannel.waitForDatagrams(count: 1)
         XCTAssertEqual(reads.count, expectedReads)
-        XCTAssertNotNil(reads[0].metadata?.timestamp)
+        XCTAssertNotNil(reads[0].metadata?.wallClockReceiveTimestamp)
     }
 
     func testDoingICMPWithoutRoot() throws {

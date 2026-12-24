@@ -50,12 +50,13 @@ public struct AddressedEnvelope<DataType> {
         /// (if attached).
         public var segmentSize: Int?
 
-        /// The timestamp this datagram was received by the kernel.
+        /// The wall-clock time at which the kernel received this datagram.
         ///
-        /// When `SO_TIMESTAMP` is enabled on a `DatagramChannel`, the kernel records the time each packet arrives.
-        /// This value is expressed as the number of seconds since the Unix epoch (January 1, 1970), with
-        /// sub-second precision.
-        public var timestamp: NIOWallClockTimestamp?
+        /// Only set on received datagrams, when `SO_TIMESTAMP` is enabled on the `DatagramChannel`.
+        ///
+        /// - Note: The system clock can be adjusted, for example by NTP, so the difference between
+        /// two timestamps isn't always the time that passed between them.
+        public var wallClockReceiveTimestamp: NIOWallClockTimestamp?
 
         public init(ecnState: NIOExplicitCongestionNotificationState) {
             self.ecnState = ecnState
@@ -88,7 +89,7 @@ public struct AddressedEnvelope<DataType> {
             self.ecnState = ecnState
             self.packetInfo = packetInfo
             self.segmentSize = segmentSize
-            self.timestamp = timestamp
+            self.wallClockReceiveTimestamp = timestamp
         }
     }
 }
