@@ -875,6 +875,8 @@ extension HTTPResponseStatus {
                 return 101
             case .processing:
                 return 102
+            case .earlyHints:
+                return 103
             case .ok:
                 return 200
             case .created:
@@ -1005,6 +1007,8 @@ extension HTTPResponseStatus {
                 return "Switching Protocols"
             case .processing:
                 return "Processing"
+            case .earlyHints:
+                return "Early Hints"
             case .ok:
                 return "OK"
             case .created:
@@ -1138,7 +1142,7 @@ public enum HTTPResponseStatus: Sendable {
     case `continue`
     case switchingProtocols
     case processing
-    // TODO: add '103: Early Hints' (requires bumping SemVer major).
+    case earlyHints
 
     // 2xx
     case ok
@@ -1233,6 +1237,8 @@ public enum HTTPResponseStatus: Sendable {
             self = .switchingProtocols
         case 102:
             self = .processing
+        case 103:
+            self = .earlyHints
         case 200:
             self = .ok
         case 201:
