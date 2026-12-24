@@ -14,7 +14,8 @@
 
 // MARK: _UInt24
 
-// FIXME: Duplicated in NIO.
+// Note: This type is duplicated in NIOPosix/IntegerTypes.swift because NIOCore needs to be
+// usable without NIOPosix (e.g., in embedded/WASI contexts). This is intentional.
 
 /// A 24-bit unsigned integer value type.
 @usableFromInline
