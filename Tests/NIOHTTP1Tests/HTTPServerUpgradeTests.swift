@@ -1986,9 +1986,6 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         return .head(HTTPRequestHead(version: .http1_1, method: .POST, uri: "/", headers: headers))
     }
 
-    /// Sends an upgrade request head, then `invalidPart` while the handler is either in `.awaitingUpgrader`
-    /// (`buildUpgradeResponse` still pending) or `.upgraderReady`. Failing the upgrade re-enters the
-    /// handler with everything that would resurrect the upgrade if the state machine had not finished.
     private func assertInvalidOrderingFailsUpgrade(
         awaitingUpgrader: Bool,
         invalidPart: HTTPServerRequestPart,
@@ -2044,12 +2041,12 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         XCTAssertThrowsError(try upgradeResult.withLockedValue { try $0?.get() }, file: file, line: line) { error in
             XCTAssertEqual(.invalidHTTPOrdering, error as? HTTPServerUpgradeErrors, file: file, line: line)
         }
-        try channel.pipeline.assertDoesNotContain(handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self)
-        XCTAssertNoThrow(
-            XCTAssertEqual(.end(nil), try channel.readInbound(as: HTTPServerRequestPart.self)),
+        try channel.pipeline.assertDoesNotContain(
+            handlerType: NIOTypedHTTPServerUpgradeHandler<Bool>.self,
             file: file,
             line: line
         )
+        XCTAssertEqual(.end(nil), try channel.readInbound(as: HTTPServerRequestPart.self), file: file, line: line)
         XCTAssertNil(try channel.readOutbound(as: HTTPServerResponsePart.self), file: file, line: line)
     }
 
