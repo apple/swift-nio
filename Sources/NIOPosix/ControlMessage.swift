@@ -312,6 +312,8 @@ struct ControlMessageParser {
     private mutating func receiveTimestampMessage(_ controlMessage: UnsafeControlMessage) {
         if controlMessage.type == _SCM_TIMESTAMP {
             if let data = controlMessage.data {
+                assert(data.count == MemoryLayout<timeval>.size)
+                precondition(data.count >= MemoryLayout<timeval>.size)
                 let time = data.loadUnaligned(as: timeval.self)
                 self.timestamp = NIOWallClockTimestamp(
                     seconds: Int64(time.tv_sec),
