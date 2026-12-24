@@ -499,6 +499,10 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
 
     /// Support for vector reads, if enabled.
     private var vectorReadManager: Optional<DatagramVectorReadManager>
+
+    /// When true, fail connect if there are pending writes (default). When false, discard pending writes.
+    private var connectFailOnPendingWrites = true
+
     // This is `Channel` API so must be thread-safe.
     override public var isWritable: Bool {
         pendingWrites.isWritable
@@ -665,6 +669,8 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
             }
             let enable = value as! ChannelOptions.Types.DatagramReceiveSegmentSize.Value
             self.receiveSegmentSize = enable
+        case _ as ChannelOptions.Types.DatagramConnectFailOnPendingWritesOption:
+            self.connectFailOnPendingWrites = value as! Bool
         default:
             try super.setOption0(option, value: value)
         }
@@ -745,6 +751,8 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
             return self.receiveSegmentSize as! Option.Value
         case _ as ChannelOptions.Types.BufferedWritableBytesOption:
             return Int(self.pendingWrites.bufferedBytes) as! Option.Value
+        case _ as ChannelOptions.Types.DatagramConnectFailOnPendingWritesOption:
+            return self.connectFailOnPendingWrites as! Option.Value
         default:
             return try super.getOption0(option)
         }
@@ -759,15 +767,18 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
     }
 
     override func connectSocket(to address: SocketAddress) throws -> Bool {
-        // TODO: this could be a channel option to do other things instead here, e.g. fail the connect
         if !self.pendingWrites.isEmpty {
-            self.pendingWrites.failAll(
-                error: IOError(
-                    errnoCode: EISCONN,
-                    reason: "Socket was connected before flushing pending write."
-                ),
-                close: false
-            )
+            if self.connectFailOnPendingWrites {
+                self.pendingWrites.failAll(
+                    error: IOError(
+                        errnoCode: EISCONN,
+                        reason: "Socket was connected before flushing pending write."
+                    ),
+                    close: false
+                )
+            } else {
+                self.pendingWrites.removeAll()?.fail(error: ChannelError.writeClippedSideMismatch)
+            }
         }
         if try self.socket.connect(to: address) {
             self.pendingWrites.markConnected(to: address)
