@@ -98,4 +98,18 @@ final class AddressedEnvelopeTests: XCTestCase {
 
         XCTAssertNotEqual(envelope1, envelope2)
     }
+
+    func testHashable_metadataReceiveTimestamp() {
+        var metadata1 = AddressedEnvelope<String>.Metadata(ecnState: .transportNotCapable)
+        var metadata2 = metadata1
+        metadata1.wallClockReceiveTimestamp = .init(seconds: 1, nanoseconds: 2)
+        XCTAssertNotEqual(metadata1, metadata2)
+
+        metadata2.wallClockReceiveTimestamp = .init(seconds: 1, nanoseconds: 3)
+        XCTAssertNotEqual(metadata1, metadata2)
+
+        metadata2.wallClockReceiveTimestamp = .init(seconds: 1, nanoseconds: 2)
+        XCTAssertEqual(metadata1, metadata2)
+        XCTAssertEqual(metadata1.hashValue, metadata2.hashValue)
+    }
 }

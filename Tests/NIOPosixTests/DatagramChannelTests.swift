@@ -1140,10 +1140,47 @@ class DatagramChannelTests: XCTestCase {
         testEcnAndPacketInfoReceive(address: "::1", vectorRead: true, vectorSend: true, receivePacketInfo: true)
     }
 
+    func testDisablingReceiveTimestamp() throws {
+        let envelope = AddressedEnvelope(
+            remoteAddress: self.secondChannel.localAddress!,
+            data: self.firstChannel.allocator.buffer(integer: 1)
+        )
+        XCTAssertFalse(try self.secondChannel.getOption(.datagramReceiveTimestamp).wait())
+
+        try self.secondChannel.setOption(.datagramReceiveTimestamp, value: true).wait()
+        XCTAssertTrue(try self.secondChannel.getOption(.datagramReceiveTimestamp).wait())
+        try self.firstChannel.writeAndFlush(envelope).wait()
+        XCTAssertNotNil(try self.secondChannel.waitForDatagrams(count: 1)[0].metadata?.wallClockReceiveTimestamp)
+
+        try self.secondChannel.setOption(.datagramReceiveTimestamp, value: false).wait()
+        XCTAssertFalse(try self.secondChannel.getOption(.datagramReceiveTimestamp).wait())
+        try self.firstChannel.writeAndFlush(envelope).wait()
+        XCTAssertNil(try self.secondChannel.waitForDatagrams(count: 2)[1].metadata?.wallClockReceiveTimestamp)
+    }
+
+    #if !os(Windows)
     func testReceiveTimestamp() throws {
-        let address = "127.0.0.1"
-        let receiveChannel = try DatagramBootstrap(group: group)
+        try self.assertReceivesTimestamp(address: "127.0.0.1", vectorRead: false)
+    }
+
+    func testReceiveTimestampVectorRead() throws {
+        try self.assertReceivesTimestamp(address: "127.0.0.1", vectorRead: true)
+    }
+
+    func testReceiveTimestampWithECNAndPacketInfoIPv6() throws {
+        try XCTSkipUnless(self.supportsIPv6, "IPv6 is not available")
+        try self.assertReceivesTimestamp(address: "::1", vectorRead: false, withECNAndPacketInfo: true)
+    }
+
+    func testReceiveTimestampWithECNAndPacketInfoIPv6VectorRead() throws {
+        try XCTSkipUnless(self.supportsIPv6, "IPv6 is not available")
+        try self.assertReceivesTimestamp(address: "::1", vectorRead: true, withECNAndPacketInfo: true)
+    }
+
+    private func assertReceivesTimestamp(address: String, vectorRead: Bool, withECNAndPacketInfo: Bool = false) throws {
+        var receiveBootstrap = DatagramBootstrap(group: self.group)
             .channelOption(.datagramReceiveTimestamp, value: true)
+            .channelOption(.datagramVectorReadMessageCount, value: vectorRead ? 4 : 0)
             .channelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     try channel.pipeline.syncOperations.addHandler(
@@ -1152,13 +1189,22 @@ class DatagramChannelTests: XCTestCase {
                     )
                 }
             }
-            .bind(host: address, port: 0)
-            .wait()
+
+        if withECNAndPacketInfo {
+            receiveBootstrap =
+                receiveBootstrap
+                .channelOption(.explicitCongestionNotification, value: true)
+                .channelOption(.receivePacketInfo, value: true)
+        }
+
+        let bindAddress = try SocketAddress(ipAddress: address, port: 0)
+        let receiveChannel = try receiveBootstrap.bind(to: bindAddress).wait()
+
         defer {
             XCTAssertNoThrow(try receiveChannel.close().wait())
         }
-        let sendChannel = try DatagramBootstrap(group: group)
-            .bind(host: address, port: 0)
+        let sendChannel = try DatagramBootstrap(group: self.group)
+            .bind(to: bindAddress)
             .wait()
         defer {
             XCTAssertNoThrow(try sendChannel.close().wait())
@@ -1170,15 +1216,36 @@ class DatagramChannelTests: XCTestCase {
         let writeData = AddressedEnvelope(
             remoteAddress: receiveChannel.localAddress!,
             data: buffer,
-            metadata: .init(ecnState: .transportNotCapable)
+            metadata: .init(ecnState: withECNAndPacketInfo ? .congestionExperienced : .transportNotCapable)
         )
+
+        let before = self.wallClockMicroseconds()
+
         try sendChannel.writeAndFlush(writeData).wait()
 
         let expectedReads = 1
         let reads = try receiveChannel.waitForDatagrams(count: 1)
+        let after = self.wallClockMicroseconds()
+
         XCTAssertEqual(reads.count, expectedReads)
-        XCTAssertNotNil(reads[0].metadata?.wallClockReceiveTimestamp)
+
+        let timestamp = try XCTUnwrap(reads[0].metadata?.wallClockReceiveTimestamp)
+        let received = timestamp.seconds * 1_000_000 + Int64(timestamp.nanoseconds / 1000)
+        XCTAssertGreaterThanOrEqual(received, before)
+        XCTAssertLessThanOrEqual(received, after)
+
+        if withECNAndPacketInfo {
+            XCTAssertEqual(reads[0].metadata?.ecnState, .congestionExperienced)
+            XCTAssertEqual(reads[0].metadata?.packetInfo, try self.constructNIOPacketInfo(address: address))
+        }
     }
+
+    private func wallClockMicroseconds() -> Int64 {
+        var time = timeval()
+        gettimeofday(&time, nil)
+        return Int64(time.tv_sec) * 1_000_000 + Int64(time.tv_usec)
+    }
+    #endif
 
     func testDoingICMPWithoutRoot() throws {
         // This test validates we can send ICMP messages on a datagram socket without having root privilege.

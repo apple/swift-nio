@@ -375,7 +375,7 @@ struct UnsafeOutboundControlBytes {
 
     /// Appends a control message.
     /// PayloadType needs to be trivial (eg CInt)
-    private mutating func appendGenericControlMessage<PayloadType>(
+    mutating func appendGenericControlMessage<PayloadType>(
         level: CInt,
         type: CInt,
         payload: PayloadType
