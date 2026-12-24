@@ -27,6 +27,10 @@ import CNIOWASI
 import CNIOLinux
 #endif  // os(Linux)
 
+#if canImport(Darwin)
+import Darwin
+#endif
+
 /// Returned once a task was scheduled on the `EventLoop` for later execution.
 ///
 /// A `Scheduled` allows the user to either `cancel()` the execution of the scheduled task (if possible) or obtain a reference to the `EventLoopFuture` that
@@ -898,36 +902,35 @@ public struct NIODeadline: Equatable, Hashable, Sendable {
         self._uptimeNanoseconds = nanoseconds
     }
 
-    /// Getting the time is a very common operation so it warrants optimization.
-    ///
-    /// Prior to this function, NIO relied on `DispatchTime.now()`, on all platforms. In addition to
-    /// the overhead of making a library call, the underlying implementation has a lot of branches
-    /// because `libdispatch` supports many more usecases than we are making use of here.
-    ///
-    /// On Linux, `DispachTime.now()` _always_ results in a simple call to `clock_gettime(3)` and so
-    /// we make that call here, directly from NIO.
-    ///
-    /// - TODO: Investigate optimizing the call to `DispatchTime.now()` away on other platforms too.
-    @inlinable
-    static func timeNow() -> UInt64 {
-        #if os(Linux)
-        var ts = timespec()
-        clock_gettime(CLOCK_MONOTONIC, &ts)
-        /// We use unsafe arithmetic here because `UInt64.max` nanoseconds is more than 580 years,
-        /// and the odds that this code will still be running 530 years from now is very, very low,
-        /// so as a practical matter this will never overflow.
-        return UInt64(ts.tv_sec) &* 1_000_000_000 &+ UInt64(ts.tv_nsec)
-        #elseif os(WASI)
-        var ts = timespec()
-        CNIOWASI_gettime(&ts)
-        /// We use unsafe arithmetic here because `UInt64.max` nanoseconds is more than 580 years,
-        /// and the odds that this code will still be running 530 years from now is very, very low,
-        /// so as a practical matter this will never overflow.
-        return UInt64(ts.tv_sec) &* 1_000_000_000 &+ UInt64(ts.tv_nsec)
-        #else
-        return DispatchTime.now().uptimeNanoseconds
-        #endif  // os(Linux)
-    }
+/// Getting the time is a very common operation so it warrants optimization.
+///
+/// Prior to this function, NIO relied on `DispatchTime.now()`, on all platforms. In addition to
+/// the overhead of making a library call, the underlying implementation has a lot of branches
+/// because `libdispatch` supports many more usecases than we are making use of here.
+///
+/// On Linux, `DispachTime.now()` _always_ results in a simple call to `clock_gettime(3)` and so
+/// we make that call here, directly from NIO.
+///
+/// On Darwin/macOS, we use `mach_absolute_time()` which is faster than `DispatchTime.now()`.
+@inlinable
+static func timeNow() -> UInt64 {
+    #if os(Linux)
+    var ts = timespec()
+    clock_gettime(CLOCK_MONOTONIC, &ts)
+    return UInt64(ts.tv_sec) &* 1_000_000_000 &+ UInt64(ts.tv_nsec)
+    #elseif os(WASI)
+    var ts = timespec()
+    CNIOWASI_gettime(&ts)
+    return UInt64(ts.tv_sec) &* 1_000_000_000 &+ UInt64(ts.tv_nsec)
+    #elseif canImport(Darwin)
+    var timebaseInfo = mach_timebase_info_data_t()
+    mach_timebase_info(&timebaseInfo)
+    let machTime = mach_absolute_time()
+    return machTime &* UInt64(timebaseInfo.numer) / UInt64(timebaseInfo.denom)
+    #else
+    return DispatchTime.now().uptimeNanoseconds
+    #endif
+}
 
     @inlinable
     public static func now() -> NIODeadline {
