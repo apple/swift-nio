@@ -62,9 +62,22 @@ extension ByteBuffer {
     ///         the masking key is applied uniformly to the collection rather than from the
     ///         start each time.
     public mutating func webSocketMask(_ maskingKey: WebSocketMaskingKey, indexOffset: Int = 0) {
-        self.withUnsafeMutableReadableBytes {
-            for (index, byte) in $0.enumerated() {
-                $0[index] = byte ^ maskingKey[(index + indexOffset) % 4]
+        // Rotate the key to `indexOffset` once, so that it repeats every four bytes.
+        let offset = indexOffset & 3
+        let key = (
+            maskingKey[offset], maskingKey[(offset + 1) % 4],
+            maskingKey[(offset + 2) % 4], maskingKey[(offset + 3) % 4]
+        )
+        let word = withUnsafeBytes(of: key) { $0.loadUnaligned(as: UInt32.self) }
+        self.withUnsafeMutableReadableBytes { bytes in
+            let wordEnd = bytes.count & ~3
+            // XOR a word at a time, which the compiler can vectorise.
+            for index in stride(from: 0, to: wordEnd, by: 4) {
+                let masked = bytes.loadUnaligned(fromByteOffset: index, as: UInt32.self) ^ word
+                bytes.storeBytes(of: masked, toByteOffset: index, as: UInt32.self)
+            }
+            for index in wordEnd..<bytes.count {
+                bytes[index] ^= maskingKey[(index + offset) % 4]
             }
         }
     }

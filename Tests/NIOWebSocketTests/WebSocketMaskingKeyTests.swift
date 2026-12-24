@@ -80,4 +80,36 @@ final class WebSocketMaskingKeyTests: XCTestCase {
         XCTAssertEqual(frame.fin, false)
         XCTAssertEqual(frame.opcode, .binary)
     }
+
+    /// Naive, obviously-correct reference implementation of the masking operation.
+    private func referenceMask(_ bytes: [UInt8], key: WebSocketMaskingKey, indexOffset: Int) -> [UInt8] {
+        var out = bytes
+        for index in out.indices {
+            out[index] ^= key[(index + indexOffset) % 4]
+        }
+        return out
+    }
+
+    func testWebSocketMaskMatchesReferenceAcrossLengthsAndOffsets() {
+        let key: WebSocketMaskingKey = [0x37, 0xfa, 0x21, 0x3d]
+        // Cover every tail length, all four key alignments, and offsets past the end of the key.
+        for length in 0...71 {
+            let original = (0..<length).map { UInt8(($0 &* 31 &+ 7) & 0xff) }
+            for indexOffset in [0, 1, 2, 3, 4, 5, 7, 1_000_003] {
+                // Start at an odd reader index, so that the words are unaligned.
+                var buffer = ByteBuffer(bytes: [0xff] + original)
+                buffer.moveReaderIndex(forwardBy: 1)
+                buffer.webSocketMask(key, indexOffset: indexOffset)
+                let expected = self.referenceMask(original, key: key, indexOffset: indexOffset)
+                XCTAssertEqual(
+                    Array(buffer.readableBytesView),
+                    expected,
+                    "mask mismatch at length=\(length) indexOffset=\(indexOffset)"
+                )
+                // Masking again with the same key and offset must restore the original bytes.
+                buffer.webSocketUnmask(key, indexOffset: indexOffset)
+                XCTAssertEqual(Array(buffer.readableBytesView), original)
+            }
+        }
+    }
 }
