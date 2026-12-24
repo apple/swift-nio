@@ -156,6 +156,7 @@ size_t CNIOLinux_CMSG_SPACE(size_t payloadSizeBytes) {
 }
 
 const int CNIOLinux_SO_TIMESTAMP = SO_TIMESTAMP;
+const int CNIOLinux_SCM_TIMESTAMP = SCM_TIMESTAMP;
 const int CNIOLinux_SO_RCVTIMEO = SO_RCVTIMEO;
 
 bool supports_udp_sockopt(int opt, int value) {

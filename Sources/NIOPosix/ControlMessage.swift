@@ -35,6 +35,13 @@ private let _IPPROTO_IP = IPPROTO_IP
 private let _IPPROTO_IPV6 = IPPROTO_IPV6
 #endif
 
+#if os(Linux) || os(Android)
+// On 32-bit Linux `SCM_TIMESTAMP` is a macro that Swift can't import.
+private let _SCM_TIMESTAMP = CNIOLinux_SCM_TIMESTAMP
+#elseif !os(Windows)
+private let _SCM_TIMESTAMP = SCM_TIMESTAMP
+#endif
+
 /// Memory for use as `cmsghdr` and associated data.
 /// Supports multiple messages each with enough storage for multiple `cmsghdr`
 struct UnsafeControlMessageStorage: Collection {
@@ -303,7 +310,7 @@ struct ControlMessageParser {
 
     #if !os(Windows)
     private mutating func receiveTimestampMessage(_ controlMessage: UnsafeControlMessage) {
-        if controlMessage.type == SCM_TIMESTAMP {
+        if controlMessage.type == _SCM_TIMESTAMP {
             if let data = controlMessage.data {
                 let time = data.loadUnaligned(as: timeval.self)
                 self.timestamp = NIOWallClockTimestamp(
