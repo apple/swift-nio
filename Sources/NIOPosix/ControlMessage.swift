@@ -53,12 +53,13 @@ struct UnsafeControlMessageStorage: Collection {
         self.deallocateBuffer = deallocateBuffer
     }
 
-    // Guess that 4 Int32 payload messages is enough for anyone.
-    static var bytesPerMessage: Int { NIOBSDSocketControlMessage.space(payloadSize: MemoryLayout<Int32>.stride) * 4 }
+    // Room for the four control messages we can receive: ECN, packet info, segment size and timestamp.
+    // `in6_pktinfo` is the largest payload of the four
+    static var bytesPerMessage: Int { NIOBSDSocketControlMessage.space(payloadSize: MemoryLayout<in6_pktinfo>.size) * 4 }
 
     /// Allocate new memory - Caller must call `deallocate` when no longer required.
     /// - Parameters:
-    ///   - msghdrCount: How many `msghdr` structures will be fed from this buffer - we assume 4 Int32 cmsgs for each.
+    ///   - msghdrCount: How many `msghdr` structures will be fed from this buffer - each gets ``bytesPerMessage`` bytes.
     static func allocate(msghdrCount: Int) -> UnsafeControlMessageStorage {
         let bytesPerMessage = Self.bytesPerMessage
         let buffer = UnsafeMutableRawBufferPointer.allocate(
