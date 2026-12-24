@@ -12,7 +12,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-// FIXME: Duplicated in NIO.
+// Note: This type is duplicated in NIOPosix/IntegerBitPacking.swift because NIOCore needs to be
+// usable without NIOPosix (e.g., in embedded/WASI contexts). This is intentional.
 
 @usableFromInline
 enum _IntegerBitPacking: Sendable {}
