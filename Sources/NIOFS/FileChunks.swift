@@ -28,7 +28,7 @@ public struct FileChunks: AsyncSequence, Sendable {
     /// Create a ``FileChunks`` sequence backed by wrapping an `AsyncSequence`.
     @preconcurrency
     public init<S: AsyncSequence & Sendable>(wrapping sequence: S)
-    where S.Element == ByteBuffer, S.AsyncIterator: NIOFileSystemSendableMetatype {
+    where S.Element == ByteBuffer, S.AsyncIterator: SendableMetatype {
         self.stream = BufferedOrAnyStream(wrapping: sequence)
     }
 
