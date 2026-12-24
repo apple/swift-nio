@@ -1143,7 +1143,7 @@ class DatagramChannelTests: XCTestCase {
     func testReceiveTimestamp() throws {
         let address = "127.0.0.1"
         let receiveChannel = try DatagramBootstrap(group: group)
-            .channelOption(.timestamp, value: true)
+            .channelOption(.datagramReceiveTimestamp, value: true)
             .channelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     try channel.pipeline.syncOperations.addHandler(

@@ -245,7 +245,7 @@ extension ChannelOptions {
         }
 
         /// When set to true timestamp information will be reported through `AddressedEnvelope.Metadata`
-        public struct TimestampOption: ChannelOption, Sendable {
+        public struct DatagramReceiveTimestamp: ChannelOption, Sendable {
             public typealias Value = Bool
             public init() {}
         }
@@ -395,8 +395,8 @@ public struct ChannelOptions: Sendable {
     /// - seealso: `ExplicitCongestionNotificationsOption`
     public static let explicitCongestionNotification = Types.ExplicitCongestionNotificationsOption()
 
-    /// - seealso: `TimestampOption`
-    public static let timestamp = Types.TimestampOption()
+    /// - seealso: `DatagramReceiveTimestamp`
+    public static let datagramReceiveTimestamp = Types.DatagramReceiveTimestamp()
 
     /// - seealso: `ReceivePacketInfo`
     public static let receivePacketInfo = Types.ReceivePacketInfo()
@@ -498,9 +498,9 @@ extension ChannelOption where Self == ChannelOptions.Types.ExplicitCongestionNot
     public static var explicitCongestionNotification: Self { .init() }
 }
 
-/// - seealso: `TimestampOption`.
-extension ChannelOption where Self == ChannelOptions.Types.TimestampOption {
-    public static var timestamp: Self { .init() }
+/// - seealso: `DatagramReceiveTimestamp`.
+extension ChannelOption where Self == ChannelOptions.Types.DatagramReceiveTimestamp {
+    public static var datagramReceiveTimestamp: Self { .init() }
 }
 
 /// - seealso: `ReceivePacketInfo`.

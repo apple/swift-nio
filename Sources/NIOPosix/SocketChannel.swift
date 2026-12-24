@@ -666,7 +666,7 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
             }
             let enable = value as! ChannelOptions.Types.DatagramReceiveSegmentSize.Value
             self.receiveSegmentSize = enable
-        case _ as ChannelOptions.Types.TimestampOption:
+        case _ as ChannelOptions.Types.DatagramReceiveTimestamp:
             self.receiveTimestamp = value as! Bool
             let valueAsInt = self.receiveTimestamp ? 1 : 0
             try self.socket.setOption(
@@ -754,7 +754,7 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
             return self.receiveSegmentSize as! Option.Value
         case _ as ChannelOptions.Types.BufferedWritableBytesOption:
             return Int(self.pendingWrites.bufferedBytes) as! Option.Value
-        case _ as ChannelOptions.Types.TimestampOption:
+        case _ as ChannelOptions.Types.DatagramReceiveTimestamp:
             return self.receiveTimestamp as! Option.Value
         default:
             return try super.getOption0(option)
