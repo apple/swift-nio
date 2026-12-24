@@ -452,9 +452,9 @@ extension AddressedEnvelope.Metadata {
         self.init(
             ecnState: controlMessageReceiver.ecnValue,
             packetInfo: controlMessageReceiver.packetInfo,
-            segmentSize: controlMessageReceiver.segmentSize,
-            timestamp: controlMessageReceiver.timestamp
+            segmentSize: controlMessageReceiver.segmentSize
         )
+        self.wallClockReceiveTimestamp = controlMessageReceiver.timestamp
     }
 }
 #endif  // !os(WASI)

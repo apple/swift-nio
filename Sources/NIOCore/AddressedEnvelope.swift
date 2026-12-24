@@ -79,18 +79,6 @@ public struct AddressedEnvelope<DataType> {
             self.packetInfo = packetInfo
             self.segmentSize = segmentSize
         }
-
-        public init(
-            ecnState: NIOExplicitCongestionNotificationState,
-            packetInfo: NIOPacketInfo?,
-            segmentSize: Int?,
-            timestamp: NIOWallClockTimestamp?
-        ) {
-            self.ecnState = ecnState
-            self.packetInfo = packetInfo
-            self.segmentSize = segmentSize
-            self.wallClockReceiveTimestamp = timestamp
-        }
     }
 }
 

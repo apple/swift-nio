@@ -1997,7 +1997,7 @@ class DatagramChannelTests: XCTestCase {
         let writeData = AddressedEnvelope(
             remoteAddress: self.secondChannel.localAddress!,
             data: buffer,
-            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize, timestamp: nil)
+            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize)
         )
         XCTAssertNoThrow(try self.firstChannel.writeAndFlush(writeData).wait())
 
@@ -2047,12 +2047,12 @@ class DatagramChannelTests: XCTestCase {
         let writeData1 = AddressedEnvelope(
             remoteAddress: self.secondChannel.localAddress!,
             data: buffer1,
-            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize1, timestamp: nil)
+            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize1)
         )
         let writeData2 = AddressedEnvelope(
             remoteAddress: self.secondChannel.localAddress!,
             data: buffer2,
-            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize2, timestamp: nil)
+            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize2)
         )
         let write1 = self.firstChannel.write(writeData1)
         let write2 = self.firstChannel.write(writeData2)
@@ -2080,7 +2080,7 @@ class DatagramChannelTests: XCTestCase {
         let gsoEnvelope = AddressedEnvelope(
             remoteAddress: self.secondChannel.localAddress!,
             data: gsoBuffer,
-            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize, timestamp: nil)
+            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize)
         )
 
         // Non-GSO message
@@ -2121,7 +2121,7 @@ class DatagramChannelTests: XCTestCase {
         let envelope = AddressedEnvelope(
             remoteAddress: self.secondChannel.localAddress!,
             data: buffer,
-            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize, timestamp: nil)
+            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: segmentSize)
         )
 
         XCTAssertNoThrow(try self.firstChannel.writeAndFlush(envelope).wait())
@@ -2144,7 +2144,7 @@ class DatagramChannelTests: XCTestCase {
         let envelope = AddressedEnvelope(
             remoteAddress: self.secondChannel.localAddress!,
             data: buffer,
-            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: 500, timestamp: nil)
+            metadata: .init(ecnState: .transportNotCapable, packetInfo: nil, segmentSize: 500)
         )
 
         XCTAssertThrowsError(try self.firstChannel.writeAndFlush(envelope).wait()) { error in
