@@ -29,7 +29,7 @@ internal enum BufferedOrAnyStream<Element: Sendable, Delegate: NIOAsyncSequenceP
     }
 
     internal init<S: AsyncSequence & Sendable>(wrapping stream: S)
-    where S.Element == Element, S.AsyncIterator: NIOFileSystemSendableMetatype {
+    where S.Element == Element, S.AsyncIterator: SendableMetatype {
         self = .anyAsyncSequence(AnyAsyncSequence(wrapping: stream))
     }
 
@@ -74,7 +74,7 @@ internal struct AnyAsyncSequence<Element>: AsyncSequence, Sendable {
     private let _makeAsyncIterator: @Sendable () -> AsyncIterator
 
     internal init<S: AsyncSequence & Sendable>(wrapping sequence: S)
-    where S.Element == Element, S.AsyncIterator: NIOFileSystemSendableMetatype {
+    where S.Element == Element, S.AsyncIterator: SendableMetatype {
         self._makeAsyncIterator = {
             AsyncIterator(wrapping: sequence.makeAsyncIterator())
         }
@@ -84,7 +84,7 @@ internal struct AnyAsyncSequence<Element>: AsyncSequence, Sendable {
         self._makeAsyncIterator()
     }
 
-    internal struct AsyncIterator: AsyncIteratorProtocol, NIOFileSystemSendableMetatype {
+    internal struct AsyncIterator: AsyncIteratorProtocol, SendableMetatype {
         private var iterator: any AsyncIteratorProtocol
 
         init<I: AsyncIteratorProtocol>(wrapping iterator: I) where I.Element == Element {

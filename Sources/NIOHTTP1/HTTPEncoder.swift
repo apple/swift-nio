@@ -703,7 +703,7 @@ extension ByteBuffer {
     }
 
     private mutating func write(version: HTTPVersion) {
-        switch (version.minor, version.major) {
+        switch (version.major, version.minor) {
         case (1, 0):
             self.writeStaticString("HTTP/1.0")
         case (1, 1):
