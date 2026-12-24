@@ -541,14 +541,32 @@ class ChannelNotificationTest: XCTestCase {
             XCTAssertNoThrow(try group.syncShutdownGracefully())
         }
 
-        class OrderVerificationHandler: ChannelInboundHandler {
+        class OrderVerificationHandler: ChannelDuplexHandler {
             typealias InboundIn = ByteBuffer
+            typealias OutboundIn = ByteBuffer
 
+            private let closePromise: EventLoopPromise<Void>
             private(set) var registeredCount = 0
             private(set) var unregisteredCount = 0
 
-            init() {
-                // nop
+            init(closePromise: EventLoopPromise<Void>) {
+                self.closePromise = closePromise
+            }
+
+            public func connect(
+                context: ChannelHandlerContext,
+                to address: SocketAddress,
+                promise: EventLoopPromise<Void>?
+            ) {
+                // Attach the close callback before forwarding the connect, so the close always runs inside
+                // the connect promise callback, however `connect(2)` completes.
+                let p = promise ?? context.eventLoop.makePromise()
+                let closePromise = self.closePromise
+                let boundContext = NIOLoopBound(context, eventLoop: context.eventLoop)
+                p.futureResult.whenSuccess {
+                    boundContext.value.close(promise: closePromise)
+                }
+                context.connect(to: address, promise: p)
             }
 
             public func channelRegistered(context: ChannelHandlerContext) {
@@ -576,33 +594,28 @@ class ChannelNotificationTest: XCTestCase {
                 .bind(host: "127.0.0.1", port: 0).wait()
         )
 
-        // Connect and add the close callback on the event loop. Otherwise the connection can complete
-        // and fire channelActive before this thread adds the callback, which fails the test.
         let eventLoop = group.next()
         let serverAddress = serverChannel.localAddress!
-        let handler = OrderVerificationHandler()
+        let closePromise = eventLoop.makePromise(of: Void.self)
+        let handler = NIOLoopBound(sending: OrderVerificationHandler(closePromise: closePromise), eventLoop: eventLoop)
         let channel = try assertNoThrowWithValue(
-            eventLoop.flatSubmit {
-                ClientBootstrap(group: eventLoop)
-                    .channelInitializer { channel in
-                        channel.eventLoop.makeCompletedFuture {
-                            try channel.pipeline.syncOperations.addHandler(handler)
-                        }
+            ClientBootstrap(group: eventLoop)
+                .channelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandler(handler.value)
                     }
-                    .connect(to: serverAddress)
-                    .flatMap { channel in
-                        // Close immediately in the promise callback.
-                        channel.close().map { channel }
-                    }
-            }.wait()
+                }
+                .connect(to: serverAddress)
+                .wait()
         )
 
+        XCTAssertNoThrow(try closePromise.futureResult.wait())
         XCTAssertNoThrow(try channel.closeFuture.wait())
         XCTAssertFalse(channel.isActive)
         XCTAssertNoThrow(
             try eventLoop.submit {
-                XCTAssertEqual(handler.registeredCount, 1)
-                XCTAssertEqual(handler.unregisteredCount, 1)
+                XCTAssertEqual(handler.value.registeredCount, 1)
+                XCTAssertEqual(handler.value.unregisteredCount, 1)
             }.wait()
         )
 
