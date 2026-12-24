@@ -62,7 +62,9 @@ struct UnsafeControlMessageStorage: Collection {
 
     // Room for the four control messages we can receive: ECN, packet info, segment size and timestamp.
     // `in6_pktinfo` is the largest payload of the four
-    static var bytesPerMessage: Int { NIOBSDSocketControlMessage.space(payloadSize: MemoryLayout<in6_pktinfo>.size) * 4 }
+    static var bytesPerMessage: Int {
+        NIOBSDSocketControlMessage.space(payloadSize: MemoryLayout<in6_pktinfo>.size) * 4
+    }
 
     /// Allocate new memory - Caller must call `deallocate` when no longer required.
     /// - Parameters:

@@ -495,6 +495,12 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
     private var receiveSegmentSize = false
     private var receiveTimestamp = false
 
+    // Whether any enabled option reports its result through control messages.
+    private var shouldReadControlMessages: Bool {
+        self.reportExplicitCongestionNotifications || self.receivePacketInfo || self.receiveSegmentSize
+            || self.receiveTimestamp
+    }
+
     // Guard against re-entrance of flushNow() method.
     private let pendingWrites: PendingDatagramWritesManager
 
@@ -763,12 +769,11 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
             #if os(Windows)
             throw ChannelError._operationUnsupported
             #else
-            return try (
-                self.socket.getOption(
+            return try
+                (self.socket.getOption(
                     level: .socket,
                     name: .so_timestamp
-                ) != 0
-            ) as! Option.Value
+                ) != 0) as! Option.Value
             #endif
         default:
             return try super.getOption0(option)
@@ -814,9 +819,7 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
     override func readFromSocket() throws -> ReadResult {
         if self.vectorReadManager != nil {
             return try self.vectorReadFromSocket()
-        } else if self.reportExplicitCongestionNotifications || self.receivePacketInfo || self.receiveSegmentSize
-            || self.receiveTimestamp
-        {
+        } else if self.shouldReadControlMessages {
             let pooledMsgBuffer = self.selectableEventLoop.msgBufferPool.get()
             defer { self.selectableEventLoop.msgBufferPool.put(pooledMsgBuffer) }
             return try pooledMsgBuffer.withUnsafePointers { _, _, controlMessageStorage in
@@ -861,8 +864,7 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
                 readPending = false
 
                 let metadata: AddressedEnvelope<ByteBuffer>.Metadata?
-                if self.reportExplicitCongestionNotifications || self.receivePacketInfo || self.receiveSegmentSize
-                    || self.receiveTimestamp,
+                if self.shouldReadControlMessages,
                     let controlMessagesReceived = controlBytes.receivedControlMessages
                 {
                     metadata = .init(from: controlMessagesReceived)
@@ -906,8 +908,7 @@ final class DatagramChannel: BaseSocketChannel<Socket>, @unchecked Sendable {
                 try vectorReadManager.readFromSocket(
                     socket: self.socket,
                     buffer: &buffer,
-                    parseControlMessages: self.reportExplicitCongestionNotifications || self.receivePacketInfo
-                        || self.receiveSegmentSize || self.receiveTimestamp
+                    parseControlMessages: self.shouldReadControlMessages
                 )
             }
 
