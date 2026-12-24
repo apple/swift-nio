@@ -201,7 +201,7 @@ struct ControlMessageParser {
     var ecnValue: NIOExplicitCongestionNotificationState = .transportNotCapable  // Default
     var packetInfo: NIOPacketInfo? = nil
     var segmentSize: Int? = nil
-    var timestamp: Double? = nil
+    var timestamp: NIOWallClockTimestamp? = nil
 
     init(parsing controlMessagesReceived: UnsafeControlMessageCollection) {
         for controlMessage in controlMessagesReceived {
@@ -299,8 +299,11 @@ struct ControlMessageParser {
     private mutating func receiveTimestampMessage(_ controlMessage: UnsafeControlMessage) {
         if controlMessage.type == SCM_TIMESTAMP {
             if let data = controlMessage.data {
-                let timestamp = data.loadUnaligned(as: timeval.self)
-                self.timestamp = Double(timestamp.tv_sec) + Double(timestamp.tv_usec) / 1_000_000.0
+                let time = data.loadUnaligned(as: timeval.self)
+                self.timestamp = NIOWallClockTimestamp(
+                    seconds: Int64(time.tv_sec),
+                    nanoseconds: Int32(time.tv_usec) * 1000
+                )
             }
         }
     }

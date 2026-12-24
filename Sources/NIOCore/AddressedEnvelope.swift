@@ -55,7 +55,7 @@ public struct AddressedEnvelope<DataType> {
         /// When `SO_TIMESTAMP` is enabled on a `DatagramChannel`, the kernel records the time each packet arrives.
         /// This value is expressed as the number of seconds since the Unix epoch (January 1, 1970), with
         /// sub-second precision.
-        public var timestamp: Double?
+        public var timestamp: NIOWallClockTimestamp?
 
         public init(ecnState: NIOExplicitCongestionNotificationState) {
             self.ecnState = ecnState
@@ -83,7 +83,7 @@ public struct AddressedEnvelope<DataType> {
             ecnState: NIOExplicitCongestionNotificationState,
             packetInfo: NIOPacketInfo?,
             segmentSize: Int?,
-            timestamp: Double?
+            timestamp: NIOWallClockTimestamp?
         ) {
             self.ecnState = ecnState
             self.packetInfo = packetInfo
@@ -124,5 +124,19 @@ public struct NIOPacketInfo: Hashable, Sendable {
     public init(destinationAddress: SocketAddress, interfaceIndex: Int) {
         self.destinationAddress = destinationAddress
         self.interfaceIndex = interfaceIndex
+    }
+}
+
+/// A wall-clock time, as an offset from the Unix epoch (January 1, 1970).
+public struct NIOWallClockTimestamp: Hashable, Sendable {
+    /// Whole seconds since the Unix epoch.
+    public var seconds: Int64
+
+    /// Nanoseconds past `seconds`.
+    public var nanoseconds: Int32
+
+    public init(seconds: Int64, nanoseconds: Int32) {
+        self.seconds = seconds
+        self.nanoseconds = nanoseconds
     }
 }
