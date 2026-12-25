@@ -315,6 +315,12 @@ extension ChannelOptions {
 
             public init() {}
         }
+
+        /// Controls the behavior when attempting to connect a datagram socket that has pending writes.
+        public struct DatagramConnectFailOnPendingWritesOption: ChannelOption, Sendable {
+            public typealias Value = Bool
+            public init() {}
+        }
     }
 }
 
