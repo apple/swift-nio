@@ -282,8 +282,8 @@ public final class ServerBootstrap {
     /// Bind the `ServerSocketChannel` to a UNIX Domain Socket.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     public func bind(unixDomainSocketPath: String, cleanupExistingSocketFile: Bool) -> EventLoopFuture<Channel> {
         if cleanupExistingSocketFile {
@@ -531,9 +531,9 @@ extension ServerBootstrap {
     ///   - host: The host to bind on.
     ///   - port: The port to bind on.
     ///   - serverBackPressureStrategy: The back pressure strategy used by the server socket channel.
-    ///   - childChannelInitializer: A closure to initialize the channel. The return value of this closure is returned from the `connect`
-    ///   method.
-    /// - Returns: The result of the channel initializer.
+    ///   - childChannelInitializer: A closure to initialize each accepted child channel. Its result is yielded by the returned
+    ///     `NIOAsyncChannel`'s inbound stream.
+    /// - Returns: A `NIOAsyncChannel` whose inbound stream yields each initialized child channel.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     public func bind<Output: Sendable>(
         host: String,
@@ -555,9 +555,9 @@ extension ServerBootstrap {
     /// - Parameters:
     ///   - address: The `SocketAddress` to bind on.
     ///   - serverBackPressureStrategy: The back pressure strategy used by the server socket channel.
-    ///   - childChannelInitializer: A closure to initialize the channel. The return value of this closure is returned from the `connect`
-    ///   method.
-    /// - Returns: The result of the channel initializer.
+    ///   - childChannelInitializer: A closure to initialize each accepted child channel. Its result is yielded by the returned
+    ///     `NIOAsyncChannel`'s inbound stream.
+    /// - Returns: A `NIOAsyncChannel` whose inbound stream yields each initialized child channel.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     public func bind<Output: Sendable>(
         to address: SocketAddress,
@@ -586,13 +586,13 @@ extension ServerBootstrap {
     /// Bind the `ServerSocketChannel` to a UNIX Domain Socket.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     ///   - serverBackPressureStrategy: The back pressure strategy used by the server socket channel.
-    ///   - childChannelInitializer: A closure to initialize the channel. The return value of this closure is returned from the `connect`
-    ///   method.
-    /// - Returns: The result of the channel initializer.
+    ///   - childChannelInitializer: A closure to initialize each accepted child channel. Its result is yielded by the returned
+    ///     `NIOAsyncChannel`'s inbound stream.
+    /// - Returns: A `NIOAsyncChannel` whose inbound stream yields each initialized child channel.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     public func bind<Output: Sendable>(
         unixDomainSocketPath: String,
@@ -618,9 +618,9 @@ extension ServerBootstrap {
     /// - Parameters:
     ///   - vsockAddress: The VSOCK socket address to bind on.
     ///   - serverBackPressureStrategy: The back pressure strategy used by the server socket channel.
-    ///   - childChannelInitializer: A closure to initialize the channel. The return value of this closure is returned from the `connect`
-    ///   method.
-    /// - Returns: The result of the channel initializer.
+    ///   - childChannelInitializer: A closure to initialize each accepted child channel. Its result is yielded by the returned
+    ///     `NIOAsyncChannel`'s inbound stream.
+    /// - Returns: A `NIOAsyncChannel` whose inbound stream yields each initialized child channel.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     public func bind<Output: Sendable>(
         to vsockAddress: VsockAddress,
@@ -662,9 +662,9 @@ extension ServerBootstrap {
     ///   - socket: The _Unix file descriptor_ representing the bound stream socket.
     ///   - cleanupExistingSocketFile: Unused.
     ///   - serverBackPressureStrategy: The back pressure strategy used by the server socket channel.
-    ///   - childChannelInitializer: A closure to initialize the channel. The return value of this closure is returned from the `connect`
-    ///   method.
-    /// - Returns: The result of the channel initializer.
+    ///   - childChannelInitializer: A closure to initialize each accepted child channel. Its result is yielded by the returned
+    ///     `NIOAsyncChannel`'s inbound stream.
+    /// - Returns: A `NIOAsyncChannel` whose inbound stream yields each initialized child channel.
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
     public func bind<Output: Sendable>(
         _ socket: NIOBSDSocket.Handle,
@@ -1805,8 +1805,8 @@ public final class DatagramBootstrap {
     /// Bind the `DatagramChannel` to a UNIX Domain Socket.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     public func bind(unixDomainSocketPath: String, cleanupExistingSocketFile: Bool) -> EventLoopFuture<Channel> {
         if cleanupExistingSocketFile {
@@ -2016,8 +2016,8 @@ extension DatagramBootstrap {
     /// Bind the `DatagramChannel` to the `unixDomainSocketPath`.
     ///
     /// - Parameters:
-    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The`unixDomainSocketPath` must not exist,
-    ///     unless `cleanupExistingSocketFile`is set to `true`.
+    ///   - unixDomainSocketPath: The path of the UNIX Domain Socket to bind on. The `unixDomainSocketPath` must not exist,
+    ///     unless `cleanupExistingSocketFile` is set to `true`.
     ///   - cleanupExistingSocketFile: Whether to cleanup an existing socket file at `unixDomainSocketPath`.
     ///   - channelInitializer: A closure to initialize the channel. The return value of this closure is returned from the `connect`
     ///   method.

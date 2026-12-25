@@ -324,9 +324,9 @@ public protocol EventLoop: EventLoopGroup {
 
     /// Returns a `SerialExecutor` corresponding to this ``EventLoop``.
     ///
-    /// This executor can be used to isolate an actor to a given ``EventLoop``. Implementers are encouraged to customise
+    /// This executor can be used to isolate an actor to a given ``EventLoop``. Implementers are encouraged to customize
     /// this implementation by conforming their ``EventLoop`` to ``NIOSerialEventLoopExecutor`` which will provide an
-    /// optimised implementation of this method, and will conform their type to `SerialExecutor`. The default
+    /// optimized implementation of this method, and will conform their type to `SerialExecutor`. The default
     /// implementation provides suboptimal performance.
     @available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
     var executor: any SerialExecutor { get }
@@ -337,12 +337,12 @@ public protocol EventLoop: EventLoopGroup {
 
     /// Must crash if it is not safe to call `wait()` on an `EventLoopFuture`.
     ///
-    /// This method is a debugging hook that can be used to override the behaviour of `EventLoopFuture.wait()` when called.
+    /// This method is a debugging hook that can be used to override the behavior of `EventLoopFuture.wait()` when called.
     /// By default this simply becomes `preconditionNotInEventLoop`, but some `EventLoop`s are capable of more exhaustive
     /// checking and can validate that the wait is not occurring on an entire `EventLoopGroup`, or even more broadly.
     ///
     /// This method should not be called by users directly, it should only be implemented by `EventLoop` implementers that
-    /// need to customise the behaviour.
+    /// need to customize the behavior.
     func _preconditionSafeToWait(file: StaticString, line: UInt)
 
     /// Debug hook: track a promise creation and its location.
@@ -747,7 +747,7 @@ extension TimeAmount: CustomStringConvertible {
     /// - "42" (42 of default unit)
     /// - "1 hr" (1 hour)
     ///
-    /// This function only supports one pair of the number and units, i.e. "5s" or "100ms" but not "5s 100ms".
+    /// This function only supports one pair of the number and units, that is, "5s" or "100ms" but not "5s 100ms".
     ///
     /// Supported units:
     /// - h, hr, hrs (hours)
@@ -1514,7 +1514,7 @@ public protocol EventLoopGroup: AnyObject, _NIOPreconcurrencySendable {
 
     /// Must crash if it's not safe to call `syncShutdownGracefully` in the current context.
     ///
-    /// This method is a debug hook that can be used to override the behaviour of `syncShutdownGracefully`
+    /// This method is a debug hook that can be used to override the behavior of `syncShutdownGracefully`
     /// when called. By default it does nothing.
     func _preconditionSafeToSyncShutdown(file: StaticString, line: UInt)
 }

@@ -348,8 +348,9 @@ extension CircularBuffer: RandomAccessCollection {
 
 extension CircularBuffer {
 
-    /// Allocates a buffer that can hold up to `initialCapacity` elements and initialise an empty ring backed by
-    /// the buffer. When the ring grows to more than `initialCapacity` elements the buffer will be expanded.
+    /// Allocates a buffer with the specified initial capacity and initializes an empty ring backed by the buffer.
+    ///
+    /// When the ring grows beyond `initialCapacity` elements, the buffer expands automatically.
     @inlinable
     public init(initialCapacity: Int) {
         let capacity = Int(UInt32(initialCapacity).nextPowerOf2())
@@ -504,13 +505,13 @@ extension CircularBuffer {
     /// Modify the element at `index`.
     ///
     /// This function exists to provide a method of modifying the element in its underlying backing storage, instead
-    /// of copying it out, modifying it, and copying it back in. This emulates the behaviour of the `_modify` accessor
+    /// of copying it out, modifying it, and copying it back in. This emulates the behavior of the `_modify` accessor
     /// that is part of the generalized accessors work. That accessor is currently underscored and not safe to use, so
     /// this is the next best thing.
     ///
     /// Note that this function is not guaranteed to be fast. In particular, as it is both generic and accepts a closure
     /// it is possible that it will be slower than using the get/modify/set path that occurs with the subscript. If you
-    /// are interested in using this function for performance you *must* test and verify that the optimisation applies
+    /// are interested in using this function for performance you *must* test and verify that the optimization applies
     /// correctly in your situation.
     ///
     /// - Parameters:

@@ -23,7 +23,7 @@
 /// A ``NIOLoopBound`` can only be constructed, read from or written to when you are provably
 /// (through ``EventLoop/preconditionInEventLoop(file:line:)-2fxvb``) on the ``EventLoop`` associated with the ``NIOLoopBound``. Accessing
 /// or constructing it from any other place will crash your program with a precondition as it would be undefined
-/// behaviour to do so.
+/// behavior to do so.
 public struct NIOLoopBound<Value>: @unchecked Sendable {
     /// The ``EventLoop`` that the value is bound to.
     public let eventLoop: EventLoop
@@ -78,11 +78,11 @@ public struct NIOLoopBound<Value>: @unchecked Sendable {
 /// A ``NIOLoopBoundBox`` can only be read from or written to when you are provably
 /// (through ``EventLoop/preconditionInEventLoop(file:line:)-2fxvb``) on the ``EventLoop`` associated with the ``NIOLoopBoundBox``. Accessing
 /// or constructing it from any other place will crash your program with a precondition as it would be undefined
-/// behaviour to do so.
+/// behavior to do so.
 ///
 /// If constructing a ``NIOLoopBoundBox`` with a `value`, it is also required for the program to already be on `eventLoop`
-/// but if you have a ``NIOLoopBoundBox`` that contains an `Optional` type, you may initialise it _without a value_
-/// whilst off the ``EventLoop`` by using ``NIOLoopBoundBox/makeEmptyBox(valueType:eventLoop:)``. Any read/write access to ``value``
+/// but if you have a ``NIOLoopBoundBox`` that contains an `Optional` type, you may initialize it _without a value_
+/// while off the ``EventLoop`` by using ``NIOLoopBoundBox/makeEmptyBox(valueType:eventLoop:)``. Any read/write access to ``value``
 /// afterwards will require you to be on `eventLoop`.
 public final class NIOLoopBoundBox<Value>: @unchecked Sendable {
     /// The ``EventLoop`` that the value is bound to.

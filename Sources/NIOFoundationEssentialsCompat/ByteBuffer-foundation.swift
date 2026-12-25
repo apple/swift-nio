@@ -58,7 +58,7 @@ extension ByteBuffer {
     ///
     /// `ByteBuffer` will use a heuristic to decide whether to copy the bytes or whether to reference `ByteBuffer`'s
     /// underlying storage from the returned `Data` value. If you want manual control over the byte transferring
-    /// behaviour, please use `readData(length:byteTransferStrategy:)`.
+    /// behavior, please use `readData(length:byteTransferStrategy:)`.
     ///
     /// - Parameters:
     ///   - length: The number of bytes to be read from this `ByteBuffer`.
@@ -90,7 +90,7 @@ extension ByteBuffer {
     ///
     /// `ByteBuffer` will use a heuristic to decide whether to copy the bytes or whether to reference `ByteBuffer`'s
     /// underlying storage from the returned `Data` value. If you want manual control over the byte transferring
-    /// behaviour, please use `getData(at:byteTransferStrategy:)`.
+    /// behavior, please use `getData(at:byteTransferStrategy:)`.
     ///
     /// - Parameters:
     ///   - index: The starting index of the bytes of interest into the `ByteBuffer`

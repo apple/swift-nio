@@ -1,23 +1,21 @@
 # ``NIOCore``
 
-The core abstractions that make up SwiftNIO.
+Define platform-independent event loops, channels, and byte buffers for SwiftNIO.
 
 ## Overview
 
-``NIOCore`` contains the fundamental abstractions that are used in all SwiftNIO programs. The goal of this module is to
-be platform-independent, and to be the most-common building block used for NIO protocol implementations.
-
-More specialized modules provide concrete implementations of many of the abstractions defined in NIOCore.
+``NIOCore`` contains the fundamental abstractions used in all SwiftNIO programs. It provides platform-independent building blocks for SwiftNIO protocol implementations, while more specialized modules supply concrete implementations.
 
 ## Topics
 
 ### Articles
 
 - <doc:swift-concurrency>
-- <doc:ByteBuffer-lengthPrefix>
+- <doc:dynamic-pipeline-upgrades>
 - <doc:loops-futures-concurrency>
+- <doc:ByteBuffer-lengthPrefix>
 
-### Event Loops and Event Loop Groups
+### Event loops and event loop groups
 
 - ``EventLoopGroup``
 - ``EventLoop``
@@ -27,7 +25,7 @@ More specialized modules provide concrete implementations of many of the abstrac
 - ``NIOLoopBound``
 - ``NIOLoopBoundBox``
 
-### Channels and Channel Handlers
+### Channels and channel handlers
 
 - ``Channel``
 - ``MulticastChannel``
@@ -43,7 +41,7 @@ More specialized modules provide concrete implementations of many of the abstrac
 - ``CloseMode``
 - ``ChannelShouldQuiesceEvent``
 
-### Buffers and Files
+### Buffers and files
 
 - ``ByteBuffer``
 - ``ByteBufferView``
@@ -55,12 +53,12 @@ More specialized modules provide concrete implementations of many of the abstrac
 - ``NIOPOSIXFileMode``
 - ``IOData``
 
-### Futures and Promises
+### Futures and promises
 
 - ``EventLoopFuture``
 - ``EventLoopPromise``
 
-### Configuring Channels
+### Configuring channels
 
 - ``ChannelOption``
 - ``NIOSynchronousChannelOptions``
@@ -85,20 +83,20 @@ More specialized modules provide concrete implementations of many of the abstrac
 - ``WriteBufferWaterMark``
 - ``WriteSpinOption``
 
-### Message Oriented Protocol Helpers
+### Message-oriented protocol helpers
 
 - ``AddressedEnvelope``
 - ``NIOPacketInfo``
 - ``NIOExplicitCongestionNotificationState``
 
-### Generic Bootstraps
+### Generic bootstraps
 
 - ``NIOClientTCPBootstrap``
 - ``NIOClientTCPBootstrapProtocol``
 - ``NIOClientTLSProvider``
 - ``NIOInsecureNoTLS``
 
-### Simple Message Handling
+### Simple message handling
 
 - ``ByteToMessageDecoder``
 - ``WriteObservingByteToMessageDecoder``
@@ -109,14 +107,14 @@ More specialized modules provide concrete implementations of many of the abstrac
 - ``MessageToByteEncoder``
 - ``MessageToByteHandler``
 
-### Core Channel Handlers
+### Core channel handlers
 
 - ``AcceptBackoffHandler``
 - ``BackPressureHandler``
 - ``NIOCloseOnErrorHandler``
 - ``IdleStateHandler``
 
-### Async Sequences
+### Async sequences
 
 - ``NIOAsyncSequenceProducer``
 - ``NIOThrowingAsyncSequenceProducer``
@@ -131,12 +129,12 @@ More specialized modules provide concrete implementations of many of the abstrac
 - ``TimeAmount``
 - ``NIODeadline``
 
-### Circular Buffers
+### Circular buffers
 
 - ``CircularBuffer``
 - ``MarkedCircularBuffer``
 
-### Operating System State
+### Operating system state
 
 - ``System``
 - ``NIONetworkDevice``
@@ -145,19 +143,19 @@ More specialized modules provide concrete implementations of many of the abstrac
 - ``NIOBSDSocket``
 - ``NIOIPProtocol``
 
-### Implementing Core Abstractions
+### Implementing core abstractions
 
 - ``ChannelCore``
 - ``ChannelInvoker``
 - ``ChannelInboundInvoker``
 - ``ChannelOutboundInvoker``
 
-### Sendable Helpers
+### Sendable helpers
 
 - ``NIOSendable``
 - ``NIOPreconcurrencySendable``
 
-### Error Types
+### Error types
 
 - ``ByteToMessageDecoderError``
 - ``ChannelError``

@@ -1,6 +1,6 @@
 # Workarounds
 
-The following list of PRs and commits were applied in order to work around bugs
+The following list of PRs and commits were applied to work around bugs
 or cases where the Swift compiler was unable to sufficiently optimize the code:
 
 - https://github.com/apple/swift-nio/pull/1374

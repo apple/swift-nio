@@ -95,7 +95,7 @@ script:
 $ ./run-nio-alloc-counter-tests.sh test_future_lots_of_callbacks.swift
 ```
 
-You'll notice that when you run the script that it builds SwiftNIO and
+You'll notice that when you run the script it builds SwiftNIO and
 the test each time. In the output you should see some lines like:
 
 ```
@@ -108,7 +108,7 @@ Fetching /private/tmp/.nio_alloc_counter_tests_5jMMhk/AtomicCounter
 
 The `/private/tmp/.nio_alloc_counter_tests_5jMMhk` directory contains
 a regular Swift package which you can modify to iterate more quickly, 
-just don't forget to build it whith `-c release`!
+just don't forget to build it with `-c release`!
 
 ### Understanding the output
 

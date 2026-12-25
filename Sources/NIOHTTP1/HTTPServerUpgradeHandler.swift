@@ -52,7 +52,7 @@ public protocol HTTPServerProtocolUpgrader {
     func upgrade(context: ChannelHandlerContext, upgradeRequest: HTTPRequestHead) -> EventLoopFuture<Void>
 }
 
-/// A server-side channel handler that receives HTTP requests and optionally performs a HTTP-upgrade.
+/// A server-side channel handler that receives HTTP requests and optionally performs an HTTP-upgrade.
 /// Removes itself from the channel pipeline after the first inbound request on the connection, regardless of
 /// whether the upgrade succeeded or not.
 ///

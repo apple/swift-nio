@@ -16,7 +16,7 @@
 
 import NIOCore
 
-/// A `RawSocketBootstrap` is an easy way to interact with IP based protocols other then TCP and UDP.
+/// A `NIORawSocketBootstrap` is an easy way to interact with IP-based protocols other than TCP and UDP.
 ///
 /// Example:
 ///
@@ -25,7 +25,7 @@ import NIOCore
 ///     defer {
 ///         try! group.syncShutdownGracefully()
 ///     }
-///     let bootstrap = RawSocketBootstrap(group: group)
+///     let bootstrap = NIORawSocketBootstrap(group: group)
 ///         .channelInitializer { channel in
 ///             channel.pipeline.addHandler(MyChannelHandler())
 ///         }
@@ -43,9 +43,9 @@ public final class NIORawSocketBootstrap {
     @usableFromInline
     internal var _channelOptions: ChannelOptions.Storage
 
-    /// Create a `RawSocketBootstrap` on the `EventLoopGroup` `group`.
+    /// Create a `NIORawSocketBootstrap` on the `EventLoopGroup` `group`.
     ///
-    /// The `EventLoopGroup` `group` must be compatible, otherwise the program will crash. `RawSocketBootstrap` is
+    /// The `EventLoopGroup` `group` must be compatible, otherwise the program will crash. `NIORawSocketBootstrap` is
     /// compatible only with `MultiThreadedEventLoopGroup` as well as the `EventLoop`s returned by
     /// `MultiThreadedEventLoopGroup.next`. See `init(validatingGroup:)` for a fallible initializer for
     /// situations where it's impossible to tell ahead of time if the `EventLoopGroup` is compatible or not.
@@ -62,7 +62,7 @@ public final class NIORawSocketBootstrap {
         self.init(validatingGroup: group)!
     }
 
-    /// Create a `RawSocketBootstrap` on the `EventLoopGroup` `group`, validating that `group` is compatible.
+    /// Create a `NIORawSocketBootstrap` on the `EventLoopGroup` `group`, validating that `group` is compatible.
     ///
     /// - Parameters:
     ///   - group: The `EventLoopGroup` to use.

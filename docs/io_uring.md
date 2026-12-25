@@ -19,7 +19,7 @@ To build it so also use the new poll update / multishot polls (will need kernel 
 `swift build -Xcc -DSWIFTNIO_USE_IO_URING=1 -Xlinker -luring -Xswiftc -DSWIFTNIO_USE_IO_URING -Xswiftc -DSWIFTNIO_IO_URING_MULTISHOT`
 
 ## Debug output
-There are currently three debug outputs that can be compiled in (e.g. to verify that `liburing` is used as expected and for development troubleshooting)
+There are three debug outputs that you can compile in (for example, to verify that `liburing` is used as expected and for development troubleshooting):
 `-Xswiftc -DSWIFTNIO_IO_URING_DEBUG_SELECTOR`
 `-Xswiftc -DSWIFTNIO_IO_URING_DEBUG_URING`
 `-Xswiftc -DSWIFTNIO_IO_URING_DEBUG_DUMP_CQE`

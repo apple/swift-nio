@@ -64,8 +64,10 @@ extension ByteBuffer {
             }
         }
 
-        /// Note: Prefer to use the APIs directly on ByteBuffer such as ``ByteBuffer/writeEncodedInteger(_:strategy:)`` and pass `.quic` rather than directly initialising an instance of this strategy
-        /// - Parameter requiredBytesHint: An estimate of the bytes required to write integers using this strategy. This parameter is only relevant if calling ``ByteBuffer/writeLengthPrefixed(strategy:writeData:)``
+        /// Creates a QUIC variable-length integer encoding strategy with a size hint.
+        ///
+        /// > Note: Prefer to use the APIs directly on `ByteBuffer`, such as ``ByteBuffer/writeEncodedInteger(_:strategy:)``, and pass `.quic` rather than initializing an instance of this strategy directly.
+        /// - Parameter requiredBytesHint: An estimate of the bytes required to write integers using this strategy. This parameter is only relevant if calling ``ByteBuffer/writeLengthPrefixed(strategy:writeData:)``.
         @inlinable
         public init(requiredBytesHint: IntegerLength) {
             self.requiredBytesIntegerLength = requiredBytesHint

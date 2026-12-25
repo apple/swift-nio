@@ -332,14 +332,14 @@ Tested on Ubuntu 20.04 (and likely working on other distributions) Install it wi
 sudo apt-get install heaptrack
 ```
 
-Then using the instructions previously, you need to build the test without hooks such that heaptrack can hook instead, e.g.:
+Then using the instructions previously, build the test without hooks so heaptrack can hook instead, for example:
 
 ```
 cd IntegrationTests/tests_04_performance/test_01_resources/
 ./run-nio-alloc-counter-tests.sh -- -n test_1000_autoReadGetAndSet.swift 
 ```
 
-and then cd to the temp directory from the output (find the tmp directory as above), e.g.:
+and then change to the temp directory from the output (find the tmp directory as above), for example:
 
 ```
 cd /tmp/.nio_alloc_counter_tests_5jMMhk

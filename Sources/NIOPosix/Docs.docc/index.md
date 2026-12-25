@@ -1,12 +1,12 @@
 # ``NIOPosix``
 
-Platform-specific implementations of SwiftNIO abstractions for POSIX systems.
+Run SwiftNIO event loops, channels, and bootstraps on POSIX operating systems.
 
 ## Overview
 
-``NIOPosix`` provides concrete implementations of the core SwiftNIO abstractions defined in ``NIOCore`` for POSIX-compliant operating systems including Linux, macOS, and other Unix-like platforms.
+``NIOPosix`` provides concrete implementations of the core SwiftNIO abstractions defined in ``NIOCore`` for POSIX-compliant operating systems including Linux, macOS, and other UNIX-like platforms.
 
-This module contains platform-specific channel implementations, event loops, and networking features that leverage operating system capabilities for high-performance networking.
+This module contains platform-specific channel implementations, event loops, and networking features that use operating system capabilities for high-performance networking.
 
 ## Topics
 

@@ -34,7 +34,7 @@ public protocol ChannelHandler: AnyObject {
 /// Untyped `ChannelHandler` which handles outbound I/O events or intercept an outbound I/O operation.
 ///
 /// Despite the fact that `write` is one of the methods on this protocol, you should avoid assuming that "outbound" events are to do with
-/// writing to channel sources. Instead, "outbound" events are events that are passed *to* the channel source (e.g. a socket): that is, things you tell
+/// writing to channel sources. Instead, "outbound" events are events that are passed *to* the channel source (for example, a socket): that is, things you tell
 /// the channel source to do. That includes `write` ("write this data to the channel source"), but it also includes `read` ("please begin attempting to read from
 /// the channel source") and `bind` ("please bind the following address"), which have nothing to do with sending data.
 ///
@@ -130,7 +130,7 @@ public protocol _ChannelOutboundHandler: ChannelHandler {
 /// Untyped `ChannelHandler` which handles inbound I/O events.
 ///
 /// Despite the fact that `channelRead` is one of the methods on this protocol, you should avoid assuming that "inbound" events are to do with
-/// reading from channel sources. Instead, "inbound" events are events that originate *from* the channel source (e.g. the socket): that is, events that the
+/// reading from channel sources. Instead, "inbound" events are events that originate *from* the channel source (for example, the socket): that is, events that the
 /// channel source tells you about. This includes things like `channelRead` ("there is some data to read"), but it also includes things like
 /// `channelWritabilityChanged` ("this source is no longer marked writable").
 ///
@@ -309,8 +309,8 @@ extension _ChannelInboundHandler {
     }
 }
 
-/// A `RemovableChannelHandler` is a `ChannelHandler` that can be dynamically removed from a `ChannelPipeline` whilst
-/// the `Channel` is operating normally.
+/// A channel handler that can be dynamically removed from a channel pipeline while the channel is operating normally.
+///
 /// A `RemovableChannelHandler` is required to remove itself from the `ChannelPipeline` (using
 /// `ChannelHandlerContext.leavePipeline`) as soon as possible.
 ///
@@ -335,7 +335,7 @@ public protocol RemovableChannelHandler: ChannelHandler {
 }
 
 extension RemovableChannelHandler {
-    /// Implements the default behaviour which is to synchronously remove the handler from the pipeline. Thanks to this,
+    /// Implements the default behavior which is to synchronously remove the handler from the pipeline. Thanks to this,
     /// stateless `ChannelHandler`s can just use `RemovableChannelHandler` as a marker-protocol and declare themselves
     /// as removable without writing any extra code.
     public func removeHandler(context: ChannelHandlerContext, removalToken: ChannelHandlerContext.RemovalToken) {

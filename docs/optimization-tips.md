@@ -15,7 +15,7 @@ Wrapping types in `NIOAny`
 --------------------------
 
 Anything passing through a NIO pipeline that is not special-cased by `NIOAny`
-(i.e. is not one of `ByteBuffer`, `FileRegion`, `IOData` or
+(that is, isn't one of `ByteBuffer`, `FileRegion`, `IOData`, or
 `AddressedEnvelope<ByteBuffer>`) needs to have careful attention paid to its
 size. If the type isn't one of the aforementioned special cases then it must be
 no greater than 24 bytes in size to avoid a heap-allocation each time it is

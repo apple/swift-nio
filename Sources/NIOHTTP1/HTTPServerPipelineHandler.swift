@@ -19,7 +19,7 @@ import NIOCore
 /// This handler ensures that HTTP server pipelines only process one request at a time.
 /// This is the safest way for pipelining-unaware code to operate, as it ensures that
 /// mutation of any shared server state is not parallelised, and that responses are always
-/// sent for each request in turn. In almost all cases this is the behaviour that a
+/// sent for each request in turn. In almost all cases this is the behavior that a
 /// pipeline will want. This is achieved without doing too much buffering by preventing
 /// the `Channel` from reading from the socket until a complete response is processed,
 /// ensuring that a malicious client is not capable of overwhelming a server by shoving
@@ -31,9 +31,9 @@ import NIOCore
 ///
 /// In addition to handling the request buffering, this `ChannelHandler` is aware of
 /// TCP half-close. While there are very few HTTP clients that are capable of TCP
-/// half-close, clients that are not HTTP specific (e.g. `netcat`) may trigger a TCP
+/// half-close, clients that are not HTTP specific (for example, `netcat`) may trigger a TCP
 /// half-close. Having this `ChannelHandler` be aware of TCP half-close makes it easier
-/// to build HTTP servers that are resilient to this kind of behaviour.
+/// to build HTTP servers that are resilient to this kind of behavior.
 ///
 /// The TCP half-close handling is done by buffering the half-close notification along
 /// with the HTTP request parts. The half-close notification will be delivered in order
@@ -116,7 +116,7 @@ public final class HTTPServerPipelineHandler: ChannelDuplexHandler, RemovableCha
 
     /// The state of the HTTP connection.
     private enum ConnectionState {
-        /// We are waiting for a HTTP response to complete before we
+        /// We are waiting for an HTTP response to complete before we
         /// let the next request in.
         case responseEndPending
 

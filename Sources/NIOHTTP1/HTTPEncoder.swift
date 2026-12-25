@@ -174,8 +174,8 @@ public final class HTTPRequestEncoder: ChannelOutboundHandler, RemovableChannelH
 
     /// Configuration for the ``HTTPRequestEncoder``.
     ///
-    /// This object controls the behaviour of the ``HTTPRequestEncoder``. It enables users to
-    /// change the default behaviour of the type to better handle a wide range of use-cases.
+    /// This object controls the behavior of the ``HTTPRequestEncoder``. It enables users to
+    /// change the default behavior of the type to better handle a wide range of use-cases.
     public struct Configuration: Sendable, Hashable {
         /// Whether the ``HTTPRequestEncoder`` should automatically add `Content-Length` or
         /// `Transfer-Encoding` headers when appropriate.
@@ -259,8 +259,8 @@ public final class HTTPResponseEncoder: ChannelOutboundHandler, RemovableChannel
 
     /// Configuration for the ``HTTPResponseEncoder``.
     ///
-    /// This object controls the behaviour of the ``HTTPResponseEncoder``. It enables users to
-    /// change the default behaviour of the type to better handle a wide range of use-cases.
+    /// This object controls the behavior of the ``HTTPResponseEncoder``. It enables users to
+    /// change the default behavior of the type to better handle a wide range of use-cases.
     public struct Configuration: Sendable, Hashable {
         /// Whether the ``HTTPResponseEncoder`` should automatically add `Content-Length` or
         /// `Transfer-Encoding` headers when appropriate.

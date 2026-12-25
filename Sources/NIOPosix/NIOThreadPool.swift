@@ -31,7 +31,7 @@ public enum NIOThreadPoolError: Sendable {
         public init() {}
     }
 
-    /// The `NIOThreadPool` operation is unsupported (e.g. shutdown of a perpetual pool).
+    /// The thread pool operation is unsupported, such as shutting down a perpetual pool.
     public struct UnsupportedOperation: Error {
         public init() {}
     }

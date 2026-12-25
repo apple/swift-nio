@@ -1,346 +1,214 @@
 # NIO and Swift Concurrency
 
-This article explains how to interface between NIO and Swift Concurrency.
+Interface between SwiftNIO's event-driven channels and Swift Concurrency using ``NIOAsyncChannel``, asynchronous bootstraps, and future bridges.
 
-NIO was created before native Concurrency support in Swift existed, hence, NIO
-had to solve a few problems that have solutions in the language today. Since the
-introduction of Swift Concurrency, NIO has added numerous features to make the
-interop between NIO's ``Channel`` eventing system and Swift's Concurrency
-primitives as easy as possible.
+## Overview
 
-### EventLoopFuture/Promise bridges
+NIO was created before native concurrency support existed in Swift, so NIO
+solved several problems that now have language-level solutions. Since the
+introduction of Swift Concurrency, NIO has added features that make
+interoperating between NIO's ``Channel`` eventing system and Swift Concurrency
+primitives as straightforward as possible.
 
-The first bridges that NIO introduced added methods on ``EventLoopFuture`` and
-``EventLoopPromise`` to enable communication between Concurrency and NIO. These
-methods are ``EventLoopFuture/get()`` and
-``EventLoopPromise/completeWithTask(_:)``.
+### Where should your code live?
 
-> Warning: The future ``EventLoopFuture/get()`` method does not support task
-> cancellation. If you need to return on cancellation, use
-> ``EventLoopFuture/getAbandoningOnCancel()``: it throws `CancellationError`
-> when the `Task` is cancelled but it merely _abandons_ the future, i.e. the
-> operation backing the future is likely still ongoing.
+Before the introduction of Swift Concurrency, both network protocol
+implementations and business logic were often written as ``ChannelHandler``
+types. While that made it easier to get started, implementing business logic
+inside channel handlers forces it to maintain all of the invariants of the
+``ChannelHandler`` protocol — often requiring complex state machines — and
+tightly couples your business logic to NIO.
 
-Here is a small example of how these work:
+We recommend implementing your business logic using Swift Concurrency
+primitives and the asynchronous bootstrap methods with ``NIOAsyncChannel``.
+Keep network protocol implementations — as well as logic that needs user events
+or raw writability and `read()` signals — in ``ChannelHandler`` implementations.
 
-```swift
-let eventLoop: EventLoop
+### Bridging channels with NIOAsyncChannel
 
-let promise = eventLoop.makePromise(of: Bool.self)
+A ``Channel`` contains a ``ChannelPipeline`` — a bidirectional streaming
+pipeline with back pressure and writability guarantees. ``NIOAsyncChannel``
+wraps a ``Channel`` to expose that pipeline as a structured Swift Concurrency
+interface.
 
-promise.completeWithTask {
-    try await Task.sleep(for: .seconds(1))
-    return true
-}
+Wrap a ``Channel`` using
+``NIOAsyncChannel/init(wrappingChannelSynchronously:configuration:)-5np3k`` (or
+``NIOAsyncChannel/init(wrappingChannelSynchronously:configuration:)-86tlx`` for
+inbound-only channels where `Outbound == Never`). Under the hood, this
+initializer adds a single duplex ``ChannelHandler`` at the end of the channel's
+pipeline to bridge inbound reads and outbound writes.
 
-let result = try await promise.futureResult.get()
-```
+> Important: ``NIOAsyncChannel/init(wrappingChannelSynchronously:configuration:)-5np3k``
+> enforces `channel.eventLoop.preconditionInEventLoop()` and crashes at runtime
+> if called off the channel's ``EventLoop``. Always call it on the channel's
+> event loop (for example, inside a bootstrap's channel initializer).
 
-> Note: The `completeWithTask` method creates an unstructured task under the
-> hood.
+Use `executeThenClose` to interact with the channel's inbound stream and
+outbound writer (the direct `inbound` and `outbound` properties are deprecated).
+When the closure passed to `executeThenClose` exits — whether normally or by
+throwing — `executeThenClose` finishes the outbound writer, closes the
+``Channel``, and awaits `channel.closeFuture.get()`. The underlying handler
+itself does not close the channel when reading and writing finish; if
+``NIOAsyncChannel/Configuration/isOutboundHalfClosureEnabled`` is `true`
+(the default is `false`), finishing the outbound writer only half-closes the
+outbound side.
 
-### Channel bridges
+> Warning: Dropping an active ``NIOAsyncChannel`` (where `Outbound != Never`)
+> without calling `executeThenClose` triggers a `preconditionFailure` on
+> `deinit` because the underlying ``NIOAsyncWriter`` was never finished.
 
-The ``EventLoopFuture`` and ``EventLoopPromise`` bridges already allow async
-code to interact with some of NIO's types. However, they only work where we have
-request-response-like interfaces. On the other hand, NIO's ``Channel`` type
-contains a ``ChannelPipeline`` which can be roughly described as a
-bi-directional streaming pipeline. To bridge such a pipeline into Concurrency
-required new types. Importantly, these types need to uphold the channel's
-back pressure and writability guarantees. NIO introduced the
-``NIOThrowingAsyncSequenceProducer``, ``NIOAsyncSequenceProducer`` and the
-``NIOAsyncChannelOutboundWriter`` which form the foundation to bridge a ``Channel``. On top of
-these foundational types, NIO provides the `NIOAsyncChannel` which is used to
-wrap a ``Channel`` to produce an interface that can be consumed directly from
-Swift Concurrency. The following sections cover the details of the foundational
-types and how the `NIOAsyncChannel` works.
+The following example wraps an existing channel on its event loop, then consumes
+inbound data and echoes it back outbound:
 
-#### NIOThrowingAsyncSequenceProducer and NIOAsyncSequenceProducer
+@Snippet(path: "swift-nio/Snippets/SwiftConcurrency", slice: "echoChannel")
 
-The ``NIOThrowingAsyncSequenceProducer`` and ``NIOAsyncSequenceProducer`` are
-asynchronous sequences similar to Swift's `AsyncStream`. Their purpose is to
-provide a back pressured bridge between a synchronous producer and an
-asynchronous consumer. These types are highly configurable and generic which
-makes them usable in a lot of places with very good performance; however, at the
-same time they are not the easiest types to hold. We recommend that you
-**never** expose them in public API but rather wrap them in your own async
-sequence.
+> Note: ``NIOAsyncChannelInboundStream`` is unicast — creating more than one
+> iterator triggers a `fatalError`. ``NIOAsyncChannel`` also intentionally does
+> not expose user events or raw writability and `read()` signals; handle those
+> in a ``ChannelHandler`` instead.
 
-#### NIOAsyncWriter
+You can customize back pressure and half-closure behavior through
+``NIOAsyncChannel/Configuration`` (by default, `backPressureStrategy` uses a
+high-low watermark of `lowWatermark: 2` and `highWatermark: 10`, and
+`isOutboundHalfClosureEnabled` is `false`). For testing and stream processing,
+``NIOAsyncChannelInboundStream`` and ``NIOAsyncChannelOutboundWriter`` also
+provide `makeTestingStream()` and `makeTestingWriter()`, and NIO provides
+`AsyncSequence` helpers such as `decode(using:)` and `splitLines()`.
 
-The ``NIOAsyncChannelOutboundWriter`` is used for bridging from an asynchronous producer to a
-synchronous consumer. It also has back pressure support which allows the
-consumer to stop the producer by suspending the
-``NIOAsyncWriter/yield(contentsOf:)`` method.
+Be careful about *when* you wrap a ``Channel`` so you do not lose reads. A
+channel created by `ServerBootstrap` for an inbound connection can start
+producing reads as soon as it registers its I/O — right after your channel
+initializer runs. Similarly, when a pipeline includes a protocol negotiation
+handler, wrap the ``Channel`` at the point where negotiation completes.
 
-#### NIOAsyncChannel
+#### Building custom async bridges
 
-The above types are used to bridge both the read and write side of a ``Channel``
-into Swift Concurrency. This can be done by wrapping a ``Channel`` via the
-`NIOAsyncChannel/init(synchronouslyWrapping:configuration:)`
-initializer. Under the hood, this initializer adds two channel handlers to the
-end of the channel's pipeline. These handlers bridge the read and write side of
-the channel. Additionally, the handlers work together to close the channel once
-both the reading and the writing have finished.
-
-This is how you can wrap an existing channel into a `NIOAsyncChannel`, consume
-the inbound data and echo it back outbound.
-
-```swift
-let channel = ...
-let asyncChannel = try NIOAsyncChannel<ByteBuffer, ByteBuffer>(wrappingChannelSynchronously: channel)
-
-try await asyncChannel.executeThenClose { inbound, outbound in
-    for try await inboundData in inbound {
-        try await outbound.write(inboundData)
-    }
-}
-```
-
-The above code works nicely; however, you must be very careful at what point you
-wrap your channel otherwise you might lose some reads. For example your channel
-might be created by a `ServerBootstrap` for a new inbound connection. The
-channel might start to produce reads as soon as it registered its IO which
-happens after your channel initializer ran. To avoid potentially losing reads
-the channel must be wrapped before it registered its IO. Another example is when
-the channel contains a handler that does protocol negotiation. Protocol
-negotiation handlers are usually waiting for some data to be exchanged before
-deciding what protocol to chose. Afterwards, they often modify the channel's
-pipeline and add the protocol appropriate handlers to it. This is another case
-where wrapping of the `Channel` into a `NIOAsyncChannel` needs to happen at the
-right time to avoid losing reads.
+``NIOAsyncChannel`` is built on top of ``NIOThrowingAsyncSequenceProducer``,
+``NIOAsyncSequenceProducer``, and ``NIOAsyncWriter``, which provide
+back-pressured bridges between synchronous and asynchronous code (analogous to
+`AsyncThrowingStream` and `AsyncStream`, with unicast iterators and suspending
+``NIOAsyncWriter/yield(_:)`` / ``NIOAsyncWriter/yield(contentsOf:)`` writes).
+Because these foundational types are highly generic and easy to misuse, don't
+expose them directly in your public API; if you build custom async bridges on
+top of them, wrap them in your own `AsyncSequence` or writer type.
 
 ### Asynchronous bootstrap methods
 
-NIO offers a multitude of bootstraps. To avoid the above problems
-and enable a seamless experience when using NIO from Swift Concurrency,
-the bootstraps gained new generic asynchronous methods.
-
-The next section is going to focus on how to use the methods to boostrap a TCP
-server and client.
+`NIOPosix` provides generic asynchronous methods on `ServerBootstrap`,
+`ClientBootstrap`, `DatagramBootstrap`, `NIOPipeBootstrap`, and
+`NIORawSocketBootstrap` so you can configure pipelines and wrap channels on the
+event loop before I/O registration. (`NIOClientTCPBootstrap` in `NIOCore` does
+not provide these `async` methods, and bootstrap instances themselves are not
+`Sendable`.)
 
 #### ServerBootstrap
 
-The server bootstrap is used to create a new TCP based server. Once any of the
-bind methods on the `ServerBootstrap` is called, a new listening socket is
-created to handle new inbound TCP connections. Let's use the new methods
-to setup a TCP server and configure a `NIOAsyncChannel` for each inbound
-connection.
+`ServerBootstrap` creates stream servers over TCP, UNIX domain sockets, VSOCK,
+or MPTCP. Its async `bind` methods create a listening socket (or wrap an
+already-bound socket descriptor) and return a ``NIOAsyncChannel`` that yields
+inbound child connections. The following example sets up a TCP echo server and
+wraps each inbound connection in a ``NIOAsyncChannel``:
 
-```swift
-let serverChannel = try await ServerBootstrap(group: eventLoopGroup)
-    .bind(
-        host: "127.0.0.1",
-        port: 1234
-    ) { childChannel in
-        // This closure is called for every inbound connection
-        childChannel.eventLoop.makeCompletedFuture {
-            return try NIOAsyncChannel<ByteBuffer, ByteBuffer>(
-                synchronouslyWrapping: childChannel
-            )
-        }
-    }
+@Snippet(path: "swift-nio/Snippets/SwiftConcurrency", slice: "serverBootstrap")
 
-try await withThrowingDiscardingTaskGroup { group in
-    try await serverChannel.executeThenClose { serverChannelInbound in
-        for try await connectionChannel in serverChannelInbound {
-            group.addTask {
-                do {
-                    try await connectionChannel.executeThenClose { connectionChannelInbound, connectionChannelOutbound in
-                        for try await inboundData in connectionChannelInbound {
-                            // Let's echo back all inbound data
-                            try await connectionChannelOutbound.write(inboundData)
-                        }
-                    }
-                } catch {
-                    // Handle errors
-                }
-            }
-        }
-    }
-}
-```
+In this example, the trailing closure of `bind` runs on each child channel's
+``EventLoop`` before I/O registration, which satisfies
+``NIOAsyncChannel/init(wrappingChannelSynchronously:configuration:)-5np3k``'s
+event-loop precondition and prevents dropped reads. The resulting
+`serverChannel` is a ``NIOAsyncChannel`` whose inbound type is
+`NIOAsyncChannel<ByteBuffer, ByteBuffer>` and whose outbound type is `Never`
+(with default accept back pressure and `AcceptBackoffHandler` installed
+automatically). Each inbound connection's inbound and outbound types are
+`ByteBuffer`, matching the tail of its pipeline.
 
-In the above code, we are bootstrapping a new TCP server which we assign to
-`serverChannel`. Furthermore, in the trailing closure of `bind` we are
-configuring the pipeline of each inbound connection. In our example, we are
-wrapping each child channel in a `NIOAsyncChannel`. The resulting
-`serverChannel` is a `NIOAsyncChannel` whose inbound type is a `NIOAsyncChannel`
-and  whose outbound type is `Never`. This is due to the fact that each inbound
-connection gets its own separate child channel. The inbound and outbound types
-of each inbound connection is `ByteBuffer` as specified in the bootstrap.
-Afterwards, we handle each inbound connection in separate child tasks and echo
-the data back.
+> Important: Use `withThrowingDiscardingTaskGroup` (available on macOS 14,
+> iOS 17, tvOS 17, watchOS 10, and later) so completed connection tasks are
+> reaped automatically. A standard task group retains finished child tasks until
+> the group exits, which leaks memory in a long-running server.
 
-> Important: Make sure to use discarding task groups which automatically reap
-finished child tasks. Normal task groups will result in a memory leak since they
-do not reap their child tasks automatically.
+Handle errors inside each `group.addTask` closure rather than letting them
+propagate to the task group. In a throwing discarding task group, an uncaught
+error from any child task cancels the remaining tasks and exits the group,
+causing a single failing client connection to shut down the entire server.
 
 #### ClientBootstrap
 
-The client bootstrap is used to create a new TCP based client. Let's take a look
-how to bootstrap a TCP connection and send some data to the server.
+`ClientBootstrap` creates stream clients over TCP, UNIX domain sockets, VSOCK,
+MPTCP, or pre-connected sockets. The following example connects to the echo
+server above, sends `"hello"`, reads the echoed response, and closes the
+connection:
 
-```swift
-let clientChannel = try await ClientBootstrap(group: eventLoopGroup)
-    .connect(
-        host: "127.0.0.1",
-        port: 1234
-    ) { channel in
-        channel.eventLoop.makeCompletedFuture {
-            return try NIOAsyncChannel<ByteBuffer, ByteBuffer>(
-                wrappingChannelSynchronously: channel
-            )
-        }
-    }
+@Snippet(path: "swift-nio/Snippets/SwiftConcurrency", slice: "clientBootstrap")
 
-try await clientChannel.executeThenClose { inbound, outbound in
-    try await outbound.write(ByteBuffer(string: "hello"))
+Unlike `ServerBootstrap.bind`, `ClientBootstrap.connect` returns the output of
+the channel initializer directly (here, `NIOAsyncChannel<ByteBuffer, ByteBuffer>`).
 
-    for try await inboundData in inbound {
-        print(inboundData)
-    }
-}
-```
+> Note: Keep three runtime details in mind when using async bootstraps:
+>
+> - `ClientBootstrap.connect(host:port:)` uses Happy Eyeballs and may invoke
+>   `channelInitializer` multiple times across parallel IPv4/IPv6 attempts;
+>   create any stateful ``ChannelHandler`` instances inside the closure.
+> - ``NIOAsyncChannel``'s `Inbound` type must match the `InboundOut` type at the
+>   tail of the pipeline, or reading triggers a `fatalError`.
+> - Async `bind` and `connect` await ``EventLoopFuture/get()`` internally and
+>   do not support task cancellation while in flight.
 
-#### Dynamic pipeline modifications
+When the final pipeline types are only known at runtime — such as during TLS
+ALPN or HTTP/1.1 WebSocket upgrades — see <doc:dynamic-pipeline-upgrades>.
 
-The above bootstrap methods work great in the case where we know the types of
-the resulting channels at compile time. However, there are some scenarios where
-the type is only determined at runtime. Such cases include
-[Application-Layer-Protocol-Negotiation](https://en.wikipedia.org/wiki/Application-Layer_Protocol_Negotiation)
-or [HTTP protocol
-upgrades](https://en.wikipedia.org/wiki/HTTP/1.1_Upgrade_header). To support
-those scenarios it is essential that channel handlers that dynamically configure
-the pipeline carry type information which allows us to runtime to determine how
-the pipeline was configured at runtime. To support this NIO introduced multiple
-new `ChannelHandler` and corresponding pipeline configuration methods. Those
-types are:
+### Bridging EventLoopFuture and EventLoopPromise
 
-1. `NIOTypedApplicationProtocolNegotiationHandler` for TLS based ALPN
-2. `NIOTypedHTTPServerUpgradeHandler` and
-   `configureUpgradableHTTPServerPipeline` for server-side HTTP protocol
-   upgrades
-2. `NIOTypedHTTPClientUpgradeHandler` and
-   `configureUpgradableHTTPClientPipeline` for client-side HTTP protocol
-   upgrades
+For request-response APIs that use ``EventLoopFuture`` and ``EventLoopPromise``,
+NIO provides bridges in both directions:
 
-All of those types have one thing in common - they are generic over the result
-of the dynamic pipeline configuration. This allows users to exhaustively switch
-over the result and correctly handle each case. The following example
-demonstrates how this works for a client-side websocket upgrade.
+- Use ``EventLoopFuture/get()`` (or ``EventLoopFuture/getAbandoningOnCancel()``)
+  to `await` a future's result from `async` code.
+- Use ``EventLoop/makeFutureWithTask(_:)`` to create a new future completed by
+  an `async` closure, or ``EventLoopPromise/completeWithTask(_:)`` to fulfill an
+  existing promise.
 
-```swift
-enum UpgradeResult {
-    case websocket(NIOAsyncChannel<WebSocketFrame, WebSocketFrame>)
-    case notUpgraded
-}
+Because values cross between an ``EventLoop`` and Swift Concurrency's executor,
+the values passed out of ``EventLoopFuture/get()`` or produced by the `async`
+closure in ``EventLoop/makeFutureWithTask(_:)`` and
+``EventLoopPromise/completeWithTask(_:)`` must conform to `Sendable`. If you
+need to transfer a non-`Sendable` value that isn't shared with any other
+isolation domain (using Swift's `sending` mechanism), use
+``EventLoop/makeFutureWithTaskSending(_:)`` or
+``EventLoopPromise/completeWithTaskSending(_:)`` instead. NIO also provides
+`async` equivalents for blocking APIs that are unavailable in `async` contexts,
+such as ``EventLoopGroup/shutdownGracefully()`` in place of
+``EventLoopGroup/syncShutdownGracefully()``, as well as `async` wrappers on
+``Channel`` and ``ChannelPipeline`` backed by ``EventLoopFuture/get()``.
 
-let upgradeResult: EventLoopFuture<UpgradeResult> = try await ClientBootstrap(group: eventLoopGroup)
-    .connect(
-        host: "127.0.0.1",
-        port: 1234
-    ) { channel in
-        channel.eventLoop.makeCompletedFuture {
-            // Configure the websocket upgrader
-            let upgrader = NIOTypedWebSocketClientUpgrader<UpgradeResult>(
-                upgradePipelineHandler: { channel, _ in
-                    // This configures the pipeline after the websocket upgrade was successful.
-                    // We are wrapping the pipeline in a NIOAsyncChannel.
-                    channel.eventLoop.makeCompletedFuture {
-                        let asyncChannel = try NIOAsyncChannel<WebSocketFrame, WebSocketFrame>(wrappingChannelSynchronously: channel)
-                        return UpgradeResult.websocket(asyncChannel)
-                    }
-                }
-            )
+> Warning: ``EventLoopFuture/get()`` does not support task cancellation. If you
+> need to return promptly on cancellation, use
+> ``EventLoopFuture/getAbandoningOnCancel()``. It throws `CancellationError`
+> when the `Task` is canceled; however, it merely _abandons_ the future — the
+> operation backing the future is likely still ongoing, and if completion races
+> with cancellation, the future's result or error may be returned instead of
+> `CancellationError`. Any backing ``EventLoopPromise`` that you created must
+> still be completed to avoid leaking the promise in debug builds.
 
-            var headers = HTTPHeaders()
-            headers.add(name: "Content-Type", value: "text/plain; charset=utf-8")
-            headers.add(name: "Content-Length", value: "0")
+The following example creates a future from an `async` closure and awaits its
+result:
 
-            let requestHead = HTTPRequestHead(
-                version: .http1_1,
-                method: .GET,
-                uri: "/",
-                headers: headers
-            )
+@Snippet(path: "swift-nio/Snippets/SwiftConcurrency", slice: "makeFutureWithTask")
 
-            let clientUpgradeConfiguration = NIOTypedHTTPClientUpgradeConfiguration(
-                upgradeRequestHead: requestHead,
-                upgraders: [upgrader],
-                notUpgradingCompletionHandler: { channel in
-                    channel.eventLoop.makeCompletedFuture {
-                        return UpgradeResult.notUpgraded
-                    }
-                }
-            )
+When you already have an ``EventLoopPromise``, fulfill it with
+``EventLoopPromise/completeWithTask(_:)``:
 
-            let upgradeResult = try channel.pipeline.syncOperations.configureUpgradableHTTPClientPipeline(
-                configuration: .init(upgradeConfiguration: clientUpgradeConfiguration)
-            )
+@Snippet(path: "swift-nio/Snippets/SwiftConcurrency", slice: "completeWithTask")
 
-            return upgradeResult
-        }
-    }
-```
+> Note: ``EventLoop/makeFutureWithTask(_:)`` and
+> ``EventLoopPromise/completeWithTask(_:)`` (along with their `Sending`
+> variants) create an unstructured `Task` under the hood. Their `body` closure
+> runs on Swift's global concurrent executor, not on the ``EventLoop`` (only
+> completing the promise hops back to the event loop). Canceling an enclosing
+> `Task` does not cancel the unstructured task: ``EventLoop/makeFutureWithTask(_:)``
+> discards its `Task` handle internally so it cannot be canceled, whereas
+> ``EventLoopPromise/completeWithTask(_:)`` returns the handle so you can cancel
+> it explicitly.
 
-After having configured the pipeline to negotiate a websocket upgrade. We can
-switch over the `upgradeResult`. Importantly, we have to `await` the
-`upgradeResult` first since it has to be negotiated on the connection.
-
-```
-switch try await upgradeResult.get() {
-case .websocket(let websocketChannel):
-    print("Handling websocket connection")
-    try await self.handleWebsocketChannel(websocketChannel)
-    print("Done handling websocket connection")
-case .notUpgraded:
-    // The upgrade to websocket did not succeed.
-    print("Upgrade declined")
-}
-```
-
-### NIOAny
-
-In NIO 2.77.0, a number of methods that took `NIOAny` as a parameter started
-emitting deprecation warnings. These deprecation warnings are a substitute for the
-concurrency warnings that you might otherwise see.
-
-The problem with these methods (most of which were defined on ``ChannelInvoker``)
-is that they frequently would send a `NIOAny` across an event loop boundary.
-Most commonly users will encounter this when calling methods on ``Channel`` types
-(which conform to ``ChannelInvoker``), though they may encounter it on
-``ChannelPipeline`` as well.
-
-The problem these methods have is that they can be safely called both on and off
-of the ``EventLoop`` to which a ``Channel`` is bound. That means that they must be
-capable of sending the value across an isolation domain, into the ``EventLoop``.
-That requires the parameter to be `Sendable` (or to be `sending`).
-
-`NIOAny` cannot be made to be `Sendable`, so these methods are now deprecated.
-They have been replaced with equivalent methods that take a generic type that
-must be `Sendable`, and they take charge of wrapping the type in `NIOAny`. If
-you encounter such a warning, this is the most common change.
-
-In cases where a non-`Sendable` value must actually be sent into the pipeline, there
-are a few methods that can still be used. These methods are available on
-``ChannelPipeline/SynchronousOperations``, which can be accessed via
-``ChannelPipeline/syncOperations``. The ``ChannelPipeline/SynchronousOperations`` type
-can only be accessed from on the `EventLoop`, and so no sending of a value
-across isolation domains will occur here.
-
-### General guidance
-
-#### Where should your code live?
-
-Before the introduction of Swift Concurrency both implementations of network
-protocols and business logic were often written inside ``ChannelHandler``s. This
-made it easier to get started; however, it came with some downsides. First,
-implementing business logic inside channel handlers requires the business logic
-to also handle all of the invariants that the ``ChannelHandler`` protocol brings
-with it. This often requires writing complex state machines. Additionally, the
-business logic becomes very tied to NIO and hard to port between different
-systems. Because of the above reasons we recommend to implement your business
-logic using Swift Concurrency primitives and the `NIOAsyncChannel` based
-bootstraps. Network protocol implementation should still be implemented as
-``ChannelHandler``s.
+For deeper guidance on event-loop isolation, executors, ``NIOLoopBound``,
+`Sendable` versus `sending`, and migrating deprecated ``NIOAny`` methods, see
+<doc:loops-futures-concurrency>.

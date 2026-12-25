@@ -71,7 +71,7 @@ extension ByteToMessageDecoderError {
 ///
 /// `decode` is called in a loop by the `ByteToMessageHandler`. This loop continues until one of two cases occurs:
 ///
-/// 1. The input `ByteBuffer` has no more readable bytes (i.e. `.readableBytes == 0`); OR
+/// 1. The input `ByteBuffer` has no more readable bytes (that is, `.readableBytes == 0`); OR
 /// 2. The `decode` method returns `.needMoreData`.
 ///
 /// The reason this method is invoked in a loop is to ensure that the stream-like properties of inbound data are
@@ -161,7 +161,7 @@ public protocol ByteToMessageDecoder: ~Copyable {
     /// Decode from a `ByteBuffer` when no more data is incoming and the `ByteToMessageDecoder` is about to leave
     /// the pipeline.
     ///
-    /// This method is called in a loop only once, when the `ChannelHandlerContext` goes inactive (i.e. when `channelInactive` is fired or
+    /// This method is called in a loop only once, when the `ChannelHandlerContext` goes inactive (that is, when `channelInactive` is fired or
     /// the `ByteToMessageDecoder` is removed from the pipeline).
     ///
     /// Like with `decode`, this method will be called in a loop until either `DecodingState.needMoreData` is returned from the method

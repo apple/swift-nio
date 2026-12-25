@@ -56,7 +56,7 @@ version of the program.
 How you collect the stacks depends on the platform you're investigating.
 SwiftNIO provides scripts for `dtrace` (macOS) and `bpftrace` (Linux) to collect
 stacks that lead to allocations. You can also use `heaptrack` on Linux where
-`bpftrace` isn't available. The following sections explain how to collection
+`bpftrace` isn't available. The following sections explain how to collect
 allocation traces using each tool.
 
 ### DTrace (macOS)
@@ -74,7 +74,7 @@ To make analysis easier you can demangle the symbols with `swift demangle`:
 sudo ./malloc-aggregation.d -c your-executable | swift demangle
 ```
 
-### BFPTrace (Linux)
+### BPFTrace (Linux)
 
 On Linux, and where available, you can use `bpftrace`. SwiftNIO provides the
 `malloc-aggregation.bt` script in the `dev` directory for collecting stacks.
@@ -107,7 +107,7 @@ sudo ./malloc-aggregation.bt -p <PID>
 ```
 
 You can start your executable in the background and capture the PID to pass
-to `malloc-aggreation.bt` using:
+to `malloc-aggregation.bt` using:
 
 ```
 your-executable & PID=$! && sudo ./malloc-aggregation.bt -p $PID
@@ -190,7 +190,7 @@ analysis easier we built a tool to parse and analyze the stacks.
 The `stackdiff` tool is a CLI tool for parsing and analyzing stack traces
 collected by `dtrace`, `bpftrace`, and `heaptrack`. It's available in the
 `dev/stackdiff` directory of the `swift-nio` repository. You can build it from
-the `stackdiff` directiroy with `swift build -c release`. The tool has three
+the `stackdiff` directory with `swift build -c release`. The tool has three
 subcommands:
 
 1. `dump`,
@@ -240,9 +240,9 @@ stackdiff diff --format heaptrack before.txt after.txt
 This will print out a few different sections:
 1. Allocation traces present only in "before.txt",
 2. Allocation traces present only in "after.txt",
-3. Allocation traces present only in "before.txt" and "after.txt" but with
+3. Allocation traces present in both "before.txt" and "after.txt" but with
    differing allocation counts.
-4. A summary of the allactions.
+4. A summary of the allocations.
 
 Using this information can help you to narrow down where the allocation was
 introduced. In some cases there will be many stacks which are unique to each
@@ -285,7 +285,7 @@ About to start merging stacks, hit enter to continue ...
 ```
 
 The tool refers to inputs `A` and `B` when merging, these correspond to the
-files printed in the summary (i.e. the first and second positional arguments
+files printed in the summary (that is, the first and second positional arguments
 passed to `merge`.) For each it prints the total number of allocations which
 haven't been filtered out in each file, the number of stacks in each file, and
 the unique stacks in each. In this case there are 22 stacks in `A` which aren't
@@ -380,7 +380,7 @@ enter (or just hit enter, as this is the default option). If you don't think the
 stacks match up then enter `n` or `no` and hit enter, you'll then be presented
 with a similar output but with a different candidate for `S2`. If there are no
 candidates remaining or you enter `s` or `skip` then `S1` will not be paired and
-you'll be presented with the next stack for `S1`. Finally, you can else enter
+you'll be presented with the next stack for `S1`. Finally, you can also enter
 `e` or `expand` to expand out the common lines.
 
 Once you've finished merging stacks you'll be presented with all the unmerged

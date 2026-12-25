@@ -40,7 +40,7 @@ extension _ByteBufferSlice: Equatable {}
 
 /// The slice of a `ByteBuffer`, it's different from `Range<UInt32>` because the lower bound is actually only
 /// 24 bits (the upper bound is still 32). Before constructing, you need to make sure the lower bound actually
-/// fits within 24 bits, otherwise the behaviour is undefined.
+/// fits within 24 bits, otherwise the behavior is undefined.
 @usableFromInline
 struct _ByteBufferSlice: Sendable {
     /// - Note: Must only be modified by `_ByteBufferSlice` itself, use ``upperBound`` to read it.
@@ -223,7 +223,7 @@ public struct ByteBufferAllocator: Sendable {
 ///
 /// `ByteBuffer` provides APIs for reading its contents either sequentially (`read*` methods) or randomly (`get*`
 /// methods). All `ByteBuffer` methods that don't contain the word 'unsafe' will only allow you to access the readable
-/// bytes of the buffer, i.e. `readerIndex ..< writerIndex`.
+/// bytes of the buffer, that is, `readerIndex ..< writerIndex`.
 ///
 /// If you need to loop over all the bytes in the buffer, you can use the `Collection` conformance with ``readableBytesView``:
 ///
@@ -300,7 +300,7 @@ public struct ByteBufferAllocator: Sendable {
 /// The 'discardable bytes' are usually bytes that have already been read, they can however still be accessed using
 /// the random access methods. 'Readable bytes' are the bytes currently available to be read using the sequential
 /// access interface (`read<Type>`/`write<Type>`). Getting `writableBytes` (bytes beyond the writer index) is undefined
-/// behaviour and might yield arbitrary bytes (_not_ `0` initialised).
+/// behavior and might yield arbitrary bytes (_not_ `0` initialized).
 ///
 /// ### Slicing
 /// `ByteBuffer` supports slicing a `ByteBuffer` without copying the underlying storage.
@@ -769,7 +769,7 @@ public struct ByteBuffer {
     }
 
     /// The current capacity of the underlying storage of this `ByteBuffer`.
-    /// A COW slice of the buffer (e.g. readSlice(length: x)) will posses the same storageCapacity as the original
+    /// A COW slice of the buffer (for example, `readSlice(length: x)`) will possess the same `storageCapacity` as the original
     /// buffer until new data is written.
     @inlinable
     public var storageCapacity: Int {
@@ -920,7 +920,7 @@ public struct ByteBuffer {
     }
 
     /// Yields the bytes currently writable (`bytesWritable` = `capacity` - `writerIndex`). Before reading those bytes you must first
-    /// write to them otherwise you will trigger undefined behaviour. The writer index will remain unchanged.
+    /// write to them otherwise you will trigger undefined behavior. The writer index will remain unchanged.
     ///
     /// - Note: In almost all cases you should use `writeWithUnsafeMutableBytes` which will move the write pointer instead of this method
     ///
@@ -979,7 +979,7 @@ public struct ByteBuffer {
     }
 
     /// This vends a pointer to the storage of the `ByteBuffer`. It's marked as _very unsafe_ because it might contain
-    /// uninitialised memory and it's undefined behaviour to read it. In most cases you should use `withUnsafeReadableBytes`.
+    /// uninitialised memory and it's undefined behavior to read it. In most cases you should use `withUnsafeReadableBytes`.
     ///
     /// - warning: Do not escape the pointer from the closure for later use.
     @inlinable
@@ -990,7 +990,7 @@ public struct ByteBuffer {
     }
 
     /// This vends a pointer to the storage of the `ByteBuffer`. It's marked as _very unsafe_ because it might contain
-    /// uninitialised memory and it's undefined behaviour to read it. In most cases you should use `withUnsafeMutableWritableBytes`.
+    /// uninitialised memory and it's undefined behavior to read it. In most cases you should use `withUnsafeMutableWritableBytes`.
     ///
     /// - warning: Do not escape the pointer from the closure for later use.
     @inlinable
@@ -1048,7 +1048,7 @@ public struct ByteBuffer {
     }
 
     /// Yields a mutable buffer pointer to this `ByteBuffer`'s storage along with a storage management handle.
-    /// It's marked as _very unsafe_ because it might contain uninitialised memory and it's undefined behaviour to read it.
+    /// It's marked as _very unsafe_ because it might contain uninitialised memory and it's undefined behavior to read it.
     ///
     /// This method provides mutable access to the full buffer storage (not just readable bytes)
     /// along with an `Unmanaged` reference to the storage owner for lifetime management.
@@ -1296,7 +1296,7 @@ public struct ByteBuffer {
 extension ByteBuffer: CustomStringConvertible, CustomDebugStringConvertible {
     /// A `String` describing this `ByteBuffer` including length and the bytes it contains (partially).
     ///
-    /// For a `ByteBuffer` initialised with `hello world` the description would be the following:
+    /// For a `ByteBuffer` initialized with `hello world` the description would be the following:
     ///
     ///     [68656c6c6f20776f726c64](11 bytes)
     ///
@@ -1351,8 +1351,8 @@ extension ByteBuffer {
     /// Move the reader index forward by `offset` bytes.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialised, ie. have been written before. Also the `readerIndex` must always be less than or equal
-    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behaviour.
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
+    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
     ///   - offset: The number of bytes to move the reader index forward by.
     @inlinable
@@ -1368,8 +1368,8 @@ extension ByteBuffer {
     /// Set the reader index to `offset`.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialised, ie. have been written before. Also the `readerIndex` must always be less than or equal
-    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behaviour.
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
+    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
     ///   - offset: The offset in bytes to set the reader index to.
     @inlinable
@@ -1385,8 +1385,8 @@ extension ByteBuffer {
     /// Move the writer index forward by `offset` bytes.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialised, ie. have been written before. Also the `readerIndex` must always be less than or equal
-    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behaviour.
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
+    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
     ///   - offset: The number of bytes to move the writer index forward by.
     @inlinable
@@ -1402,10 +1402,10 @@ extension ByteBuffer {
     /// Set the writer index to `offset`.
     ///
     /// - warning: By contract the bytes between (including) `readerIndex` and (excluding) `writerIndex` must be
-    ///            initialised, ie. have been written before. Also the `readerIndex` must always be less than or equal
-    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behaviour.
+    ///            initialized — that is, they must have been written before. Also the `readerIndex` must always be less than or equal
+    ///            to the `writerIndex`. Failing to meet either of these requirements leads to undefined behavior.
     /// - Parameters:
-    ///   - offset: The offset in bytes to set the reader index to.
+    ///   - offset: The offset in bytes to set the writer index to.
     @inlinable
     public mutating func moveWriterIndex(to offset: Int) {
         let newIndex = _toIndex(offset)

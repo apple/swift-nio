@@ -142,9 +142,9 @@ internal struct FileDescriptorState {
 ///
 /// - Note: One underlying file descriptor should usually be managed by one `NIOFileHandle` only.
 ///
-/// - warning: Failing to manage the lifetime of a `NIOFileHandle` correctly will result in undefined behaviour.
+/// - warning: Failing to manage the lifetime of a `NIOFileHandle` correctly will result in undefined behavior.
 ///
-/// - Note: As of SwiftNIO 2.77.0, `NIOFileHandle` objects are are thread-safe and enforce singular access. If you access the same `NIOFileHandle`
+/// - Note: As of SwiftNIO 2.77.0, `NIOFileHandle` objects are thread-safe and enforce singular access. If you access the same `NIOFileHandle`
 ///         multiple times, it will throw `IOError(errorCode: EBUSY)` for the second access.
 public final class NIOFileHandle: FileDescriptor & Sendable {
     private static let descriptorClosed: CInt = CInt.min
@@ -360,7 +360,7 @@ extension NIOFileHandle {
             return Flags(posixMode: posixMode, posixFlags: flags)
         }
 
-        /// Allows the specification of POSIX flags (e.g. `O_TRUNC`) and mode (e.g. `S_IWUSR`)
+        /// Allows the specification of POSIX flags (for example, `O_TRUNC`) and mode (for example, `S_IWUSR`)
         ///
         /// - Parameters:
         ///   - flags: The POSIX open flags (the second parameter for `open(2)`).
