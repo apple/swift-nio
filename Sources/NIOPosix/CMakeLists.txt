@@ -30,7 +30,6 @@ add_library(NIOPosix
   "HappyEyeballs.swift"
   "IO.swift"
   "IntegerBitPacking.swift"
-  "IntegerTypes.swift"
   "Linux.swift"
   "LinuxCPUSet.swift"
   "LinuxUring.swift"

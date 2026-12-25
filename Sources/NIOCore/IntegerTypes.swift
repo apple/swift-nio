@@ -14,8 +14,6 @@
 
 // MARK: _UInt24
 
-// FIXME: Duplicated in NIO.
-
 /// A 24-bit unsigned integer value type.
 @usableFromInline
 struct _UInt24: Sendable {

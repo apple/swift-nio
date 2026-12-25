@@ -12,9 +12,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-import NIOCore
 import XCTest
 
+@testable import NIOCore
 @testable import NIOPosix
 
 class FileRegionTest: XCTestCase {
