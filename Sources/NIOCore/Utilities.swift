@@ -56,7 +56,7 @@ import Darwin
 /// https://forums.swift.org/t/support-debug-only-code/11037 for a discussion.
 @inlinable
 internal func debugOnly(_ body: () -> Void) {
-    // FIXME: duplicated with NIO.
+    // Note: This utility is needed by NIOCore for debug-only code paths
     assert(
         {
             body()
@@ -67,7 +67,7 @@ internal func debugOnly(_ body: () -> Void) {
 
 /// Allows to "box" another value.
 final class Box<T> {
-    // FIXME: Duplicated with NIO.
+    // Note: This utility is needed by NIOCore for type erasure
     let value: T
     init(_ value: T) { self.value = value }
 }
