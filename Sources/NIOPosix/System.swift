@@ -1108,8 +1108,6 @@ internal typealias kevent_timespec = CNIOOpenBSD.timespec
 @usableFromInline
 internal enum KQueue: Sendable {
 
-    // TODO: Figure out how to specify a typealias to the kevent struct without run into trouble with the swift compiler
-
     @inline(never)
     public static func kqueue() throws -> CInt {
         try syscall(blocking: false) {
