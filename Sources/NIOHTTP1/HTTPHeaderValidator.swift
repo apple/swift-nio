@@ -31,7 +31,7 @@ public final class NIOHTTPRequestHeadersValidator: ChannelOutboundHandler, Remov
     public func write(context: ChannelHandlerContext, data: NIOAny, promise: EventLoopPromise<Void>?) {
         switch NIOHTTPRequestHeadersValidator.unwrapOutboundIn(data) {
         case .head(let head):
-            guard Self.uriOnlyContainsAllowedCharacters(head.uri), head.method.isValidToSend,
+            guard !head.uri.isEmpty, Self.uriOnlyContainsAllowedCharacters(head.uri), head.method.isValidToSend,
                 head.headers.areValidToSend
             else {
                 promise?.fail(HTTPParserError.invalidHeaderToken)
@@ -240,7 +240,7 @@ extension HTTPMethod {
             //                / DIGIT / ALPHA
             //                ; any VCHAR, except delimiters
 
-            value.utf8.allSatisfy { byte in
+            !value.isEmpty && value.utf8.allSatisfy { byte in
                 switch byte {
                 case  // ALPHA
                 UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"),
@@ -325,7 +325,7 @@ extension HTTPResponseStatus {
             .networkAuthenticationRequired:
             true
 
-        case .custom(_, let reasonPhrase):
+        case .custom(let code, let reasonPhrase):
             // The spec in [RFC 9112](https://datatracker.ietf.org/doc/html/rfc9112#section-4) defines the valid
             // characters as the following:
             //
@@ -335,7 +335,7 @@ extension HTTPResponseStatus {
             // obs-text      = %x80-FF
             // ```
 
-            reasonPhrase.utf8.allSatisfy { byte in
+            return (100...999).contains(code) && reasonPhrase.utf8.allSatisfy { byte in
                 switch byte {
                 case 9,  // HTAB
                     32,  // SP
