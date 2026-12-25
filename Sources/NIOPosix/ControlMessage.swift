@@ -35,6 +35,13 @@ private let _IPPROTO_IP = IPPROTO_IP
 private let _IPPROTO_IPV6 = IPPROTO_IPV6
 #endif
 
+#if os(Linux) || os(Android)
+// On 32-bit Linux `SCM_TIMESTAMP` is a macro that Swift can't import.
+private let _SCM_TIMESTAMP = CNIOLinux_SCM_TIMESTAMP
+#elseif !os(Windows)
+private let _SCM_TIMESTAMP = SCM_TIMESTAMP
+#endif
+
 /// Memory for use as `cmsghdr` and associated data.
 /// Supports multiple messages each with enough storage for multiple `cmsghdr`
 struct UnsafeControlMessageStorage: Collection {
@@ -53,12 +60,15 @@ struct UnsafeControlMessageStorage: Collection {
         self.deallocateBuffer = deallocateBuffer
     }
 
-    // Guess that 4 Int32 payload messages is enough for anyone.
-    static var bytesPerMessage: Int { NIOBSDSocketControlMessage.space(payloadSize: MemoryLayout<Int32>.stride) * 4 }
+    // Room for the four control messages we can receive: ECN, packet info, segment size and timestamp.
+    // `in6_pktinfo` is the largest payload of the four
+    static var bytesPerMessage: Int {
+        NIOBSDSocketControlMessage.space(payloadSize: MemoryLayout<in6_pktinfo>.size) * 4
+    }
 
     /// Allocate new memory - Caller must call `deallocate` when no longer required.
     /// - Parameters:
-    ///   - msghdrCount: How many `msghdr` structures will be fed from this buffer - we assume 4 Int32 cmsgs for each.
+    ///   - msghdrCount: How many `msghdr` structures will be fed from this buffer - each gets ``bytesPerMessage`` bytes.
     static func allocate(msghdrCount: Int) -> UnsafeControlMessageStorage {
         let bytesPerMessage = Self.bytesPerMessage
         let buffer = UnsafeMutableRawBufferPointer.allocate(
@@ -201,6 +211,7 @@ struct ControlMessageParser {
     var ecnValue: NIOExplicitCongestionNotificationState = .transportNotCapable  // Default
     var packetInfo: NIOPacketInfo? = nil
     var segmentSize: Int? = nil
+    var timestamp: NIOWallClockTimestamp? = nil
 
     init(parsing controlMessagesReceived: UnsafeControlMessageCollection) {
         for controlMessage in controlMessagesReceived {
@@ -232,6 +243,12 @@ struct ControlMessageParser {
         } else if controlMessage.level == Posix.SOL_UDP {
             self.receiveUDPMessage(controlMessage)
         }
+
+        #if !os(Windows)
+        if controlMessage.level == SOL_SOCKET {
+            self.receiveTimestampMessage(controlMessage)
+        }
+        #endif
     }
 
     private mutating func receiveIPv4Message(_ controlMessage: UnsafeControlMessage) {
@@ -292,6 +309,22 @@ struct ControlMessageParser {
         }
         #endif
     }
+
+    #if !os(Windows)
+    private mutating func receiveTimestampMessage(_ controlMessage: UnsafeControlMessage) {
+        if controlMessage.type == _SCM_TIMESTAMP {
+            if let data = controlMessage.data {
+                assert(data.count == MemoryLayout<timeval>.size)
+                precondition(data.count >= MemoryLayout<timeval>.size)
+                let time = data.loadUnaligned(as: timeval.self)
+                self.timestamp = NIOWallClockTimestamp(
+                    seconds: Int64(time.tv_sec),
+                    nanoseconds: Int32(time.tv_usec) * 1000
+                )
+            }
+        }
+    }
+    #endif
 }
 
 extension NIOExplicitCongestionNotificationState {
@@ -342,7 +375,7 @@ struct UnsafeOutboundControlBytes {
 
     /// Appends a control message.
     /// PayloadType needs to be trivial (eg CInt)
-    private mutating func appendGenericControlMessage<PayloadType>(
+    mutating func appendGenericControlMessage<PayloadType>(
         level: CInt,
         type: CInt,
         payload: PayloadType
@@ -439,6 +472,7 @@ extension AddressedEnvelope.Metadata {
             packetInfo: controlMessageReceiver.packetInfo,
             segmentSize: controlMessageReceiver.segmentSize
         )
+        self.wallClockReceiveTimestamp = controlMessageReceiver.timestamp
     }
 }
 #endif  // !os(WASI)

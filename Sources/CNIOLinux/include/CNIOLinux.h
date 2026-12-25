@@ -130,6 +130,7 @@ size_t CNIOLinux_CMSG_SPACE(size_t);
 
 // awkward time_T pain
 extern const int CNIOLinux_SO_TIMESTAMP;
+extern const int CNIOLinux_SCM_TIMESTAMP;
 extern const int CNIOLinux_SO_RCVTIMEO;
 
 bool CNIOLinux_supports_udp_segment();

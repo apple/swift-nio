@@ -244,6 +244,16 @@ extension ChannelOptions {
             public init() {}
         }
 
+        /// ``DatagramReceiveTimestamp`` sets the `SO_TIMESTAMP` socket option, which makes the kernel record the
+        /// wall-clock time at which it receives each datagram. The time is reported in
+        /// `AddressedEnvelope.Metadata.wallClockReceiveTimestamp`.
+        ///
+        /// This option is only valid on datagram channels, and isn't supported on Windows or WASI.
+        public struct DatagramReceiveTimestamp: ChannelOption, Sendable {
+            public typealias Value = Bool
+            public init() {}
+        }
+
         /// The watermark used to detect when `Channel.isWritable` returns `true` or `false`.
         public struct WriteBufferWaterMark: Sendable {
             /// The low mark setting for a `Channel`.
@@ -389,6 +399,9 @@ public struct ChannelOptions: Sendable {
     /// - seealso: `ExplicitCongestionNotificationsOption`
     public static let explicitCongestionNotification = Types.ExplicitCongestionNotificationsOption()
 
+    /// - seealso: `DatagramReceiveTimestamp`
+    public static let datagramReceiveTimestamp = Types.DatagramReceiveTimestamp()
+
     /// - seealso: `ReceivePacketInfo`
     public static let receivePacketInfo = Types.ReceivePacketInfo()
 
@@ -487,6 +500,11 @@ extension ChannelOption where Self == ChannelOptions.Types.DatagramReceiveSegmen
 /// - seealso: `ExplicitCongestionNotificationsOption`.
 extension ChannelOption where Self == ChannelOptions.Types.ExplicitCongestionNotificationsOption {
     public static var explicitCongestionNotification: Self { .init() }
+}
+
+/// - seealso: `DatagramReceiveTimestamp`.
+extension ChannelOption where Self == ChannelOptions.Types.DatagramReceiveTimestamp {
+    public static var datagramReceiveTimestamp: Self { .init() }
 }
 
 /// - seealso: `ReceivePacketInfo`.

@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 import CNIOLinux
+import NIOCore
 import XCTest
 
 @testable import NIOPosix
@@ -98,6 +99,24 @@ class ControlMessageTests: XCTestCase {
             decoded.append(DecodedMessage(level: cmsg.level, type: cmsg.type, payload: payload))
         }
         XCTAssertEqual(expected, decoded)
+    }
+
+    func testParseTimestamp() {
+        #if os(Linux) || os(Android)
+        let type = CNIOLinux_SCM_TIMESTAMP
+        #else
+        let type = SCM_TIMESTAMP
+        #endif
+        var time = timeval()
+        time.tv_sec = 1_798_000_000
+        time.tv_usec = 123_457
+        self.encoder.appendGenericControlMessage(level: SOL_SOCKET, type: type, payload: time)
+
+        let messages = UnsafeControlMessageCollection(controlBytes: self.encoder.validControlBytes)
+        XCTAssertEqual(
+            ControlMessageParser(parsing: messages).timestamp,
+            NIOWallClockTimestamp(seconds: 1_798_000_000, nanoseconds: 123_457_000)
+        )
     }
 
     private func assertBuffersNonOverlapping(
