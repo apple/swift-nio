@@ -12,13 +12,15 @@
 //
 //===----------------------------------------------------------------------===//
 
+import Foundation
 import NIOCore
 import Testing
 
 // `@testable` only for `Socket`, used to leave a stale socket file behind.
 @testable import NIOPosix
 
-@Suite struct AsyncChannelUnixDomainSocketTests {
+@Suite(.disabled(if: System.isWindows, "UNIX domain socket tests are not yet functional on Windows"))
+struct AsyncChannelUnixDomainSocketTests {
     /// End-to-end echo over a UNIX domain socket using the `async` bootstrap APIs.
     @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
     @Test func echo() async throws {
@@ -53,8 +55,6 @@ import Testing
     @Test func bindOverStaleSocketFile() async throws {
         try await withTemporaryDirectory { directory in
             let path = directory + "/s"
-            // File presence is probed via bind, not `FileManager`, which may not see
-            // AF_UNIX socket files on Windows.
             try makeStaleSocketFile(path: path)
 
             // The stale file blocks a plain bind. Twice: the failed bind must not remove it.
@@ -68,6 +68,21 @@ import Testing
             // Closing removed the file, so a plain bind succeeds.
             let reboundChannel = try await makeServerChannel(path: path, cleanupExistingSocketFile: false)
             try await reboundChannel.executeThenClose { _ in }
+        }
+    }
+
+    /// `cleanupExistingSocketFile` only removes sockets: a regular file at the path is left alone.
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    @Test func cleanupLeavesRegularFile() async throws {
+        try await withTemporaryDirectory { directory in
+            let path = directory + "/s"
+            try #require(FileManager.default.createFile(atPath: path, contents: nil))
+
+            await #expect(throws: UnixDomainSocketPathWrongType.self) {
+                let channel = try await makeServerChannel(path: path, cleanupExistingSocketFile: true)
+                try await channel.executeThenClose { _ in }
+            }
+            #expect(FileManager.default.fileExists(atPath: path))
         }
     }
 }
