@@ -29,6 +29,30 @@ private enum _WideStringFillResult {
     case failed(DWORD)
 }
 
+extension WinSDK.pollfd {
+    // WSAPoll ignores entries whose socket is negative. Parking an entry stores the complement of its handle, so the
+    // handle stays recoverable.
+    @usableFromInline
+    var isParked: Bool {
+        Int64(bitPattern: UInt64(self.fd)) < 0
+    }
+
+    @usableFromInline
+    var handle: NIOBSDSocket.Handle {
+        NIOBSDSocket.Handle(self.isParked ? ~self.fd : self.fd)
+    }
+
+    @usableFromInline
+    mutating func park() {
+        if !self.isParked { self.fd = ~self.fd }
+    }
+
+    @usableFromInline
+    mutating func unpark() {
+        if self.isParked { self.fd = ~self.fd }
+    }
+}
+
 extension SelectorEventSet {
     // Use this property to create pollfd's event field. Reset and errors are (hopefully) always included.
     // According to the docs we don't need to listen for them explicitly.
@@ -67,7 +91,10 @@ extension SelectorEventSet {
             self.formUnion(.error)
         }
         if mapped & WinSDK.POLLHUP != 0 {
-            self.formUnion(.reset)
+            // WSAPoll has no `POLLRDHUP`: it raises `POLLHUP` both for an orderly FIN and for an RST. `.reset` closes
+            // the whole channel, so report `.readEOF` and let the following `recv` tell the two apart. It returns 0
+            // for a FIN and fails with `WSAECONNRESET` for an RST.
+            self.formUnion(.readEOF)
         }
         if mapped & WinSDK.POLLNVAL != 0 {
             preconditionFailure("Invalid fd supplied.")
@@ -314,6 +341,11 @@ extension Selector: _SelectorBackendProtocol {
                 }
                 // reset the revents
                 self.pollFDs[i].revents = 0
+
+                // WSAPoll sets POLLNVAL on the entries it ignores.
+                guard !pollFD.isParked else {
+                    continue
+                }
                 let fd = pollFD.fd
 
                 // Check if this is the wakeup socket
@@ -336,6 +368,12 @@ extension Selector: _SelectorBackendProtocol {
                 selectorEvent = selectorEvent.intersection(registration.interested)
 
                 guard selectorEvent != ._none else {
+                    // WSAPoll reports POLLHUP on every call, whether or not it was asked for. Once the channel has
+                    // consumed the EOF and waits for nothing else, stop polling the socket until its interest changes.
+                    // Otherwise a half-closed channel would keep the event loop spinning.
+                    if pollFD.events == 0 && Int32(pollFD.revents) & WinSDK.POLLHUP != 0 {
+                        self.pollFDs[i].park()
+                    }
                     continue
                 }
 
@@ -355,14 +393,14 @@ extension Selector: _SelectorBackendProtocol {
                 var write = 0
                 for read in 0..<self.pollFDs.count {
                     if self.deregisteredFDs.contains(read) {
-                        let fd = self.pollFDs[read].fd
+                        let fd = self.pollFDs[read].handle
                         self.registrations.removeValue(forKey: Int(fd))
                         continue
                     }
                     if write != read {
                         self.pollFDs[write] = self.pollFDs[read]
                         if write != 0 {
-                            self.pollFDIndexes[NIOBSDSocket.Handle(self.pollFDs[write].fd)] = write
+                            self.pollFDIndexes[self.pollFDs[write].handle] = write
                         }
                     }
                     write += 1
@@ -397,6 +435,7 @@ extension Selector: _SelectorBackendProtocol {
     ) throws {
         if let index = self.pollFDIndexes[fileDescriptor] {
             self.pollFDs[index].events = newInterested.wsaPollEvent
+            self.pollFDs[index].unpark()
         }
     }
 
