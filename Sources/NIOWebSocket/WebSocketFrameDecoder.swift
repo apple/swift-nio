@@ -62,9 +62,33 @@ extension ByteBuffer {
     ///         the masking key is applied uniformly to the collection rather than from the
     ///         start each time.
     public mutating func webSocketMask(_ maskingKey: WebSocketMaskingKey, indexOffset: Int = 0) {
-        self.withUnsafeMutableReadableBytes {
-            for (index, byte) in $0.enumerated() {
-                $0[index] = byte ^ maskingKey[(index + indexOffset) % 4]
+        // Don't set up the key or trigger a CoW for an empty frame.
+        guard self.readableBytes > 0 else { return }
+        precondition(indexOffset >= 0, "indexOffset must not be negative")
+
+        // Pack the key with its first byte in the low bits, then rotate it to `indexOffset` once.
+        let key = maskingKey._key
+        let rawKey =
+            UInt32(key.0)
+            | (UInt32(key.1) << 8)
+            | (UInt32(key.2) << 16)
+            | (UInt32(key.3) << 24)
+        let shift = (indexOffset & 3) << 3
+        // `&>>` and `&<<` mask the shift count, so a `shift` of 0 leaves the key as it is.
+        let rotatedKey = (rawKey &>> shift) | (rawKey &<< (32 - shift))
+        let word = rotatedKey.littleEndian
+
+        self.withUnsafeMutableReadableBytes { bytes in
+            let wordEnd = bytes.count & ~3
+            // XOR a word at a time, which the compiler can vectorise.
+            for index in stride(from: 0, to: wordEnd, by: 4) {
+                let masked = bytes.loadUnaligned(fromByteOffset: index, as: UInt32.self) ^ word
+                bytes.storeBytes(of: masked, toByteOffset: index, as: UInt32.self)
+            }
+            var remainingKey = rotatedKey
+            for index in wordEnd..<bytes.count {
+                bytes[index] ^= UInt8(truncatingIfNeeded: remainingKey)
+                remainingKey &>>= 8
             }
         }
     }
