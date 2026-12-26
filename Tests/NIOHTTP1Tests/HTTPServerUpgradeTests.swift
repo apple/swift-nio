@@ -1851,6 +1851,26 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         upgradeErrorHandler: (@Sendable (Error) -> Void)? = nil,
         _ upgradeCompletionHandler: @escaping UpgradeCompletionHandler
     ) throws -> (Channel, Channel, Channel) {
+        try self.setUpTestWithAutoremoval(
+            pipelining: pipelining,
+            upgraders: upgraders,
+            upgradeTimeout: .seconds(30),
+            extraHandlers: extraHandlers,
+            notUpgradingHandler: notUpgradingHandler,
+            upgradeErrorHandler: upgradeErrorHandler,
+            upgradeCompletionHandler
+        )
+    }
+
+    fileprivate func setUpTestWithAutoremoval(
+        pipelining: Bool = false,
+        upgraders: [any TypedAndUntypedHTTPServerProtocolUpgrader],
+        upgradeTimeout: TimeAmount,
+        extraHandlers: [ChannelHandler & Sendable],
+        notUpgradingHandler: (@Sendable (Channel) -> EventLoopFuture<Bool>)? = nil,
+        upgradeErrorHandler: (@Sendable (Error) -> Void)? = nil,
+        _ upgradeCompletionHandler: @escaping UpgradeCompletionHandler
+    ) throws -> (Channel, Channel, Channel) {
         let connectionChannelPromise = Self.eventLoop.makePromise(of: Channel.self)
         let serverChannelFuture = ServerBootstrap(group: Self.eventLoop)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
@@ -1863,7 +1883,8 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
                             upgraders: upgraders.map { $0 as! any NIOTypedHTTPServerProtocolUpgrader<Bool> },
                             notUpgradingCompletionHandler: {
                                 notUpgradingHandler?($0) ?? $0.eventLoop.makeSucceededFuture(false)
-                            }
+                            },
+                            upgradeTimeout: upgradeTimeout
                         )
                     )
                     configuration.enablePipelining = pipelining
@@ -2477,5 +2498,117 @@ final class TypedHTTPServerUpgradeTestCase: HTTPServerUpgradeTestCase {
         try client.close(mode: .output).wait()
         try connectedServer.pipeline.waitForUpgraderToBeRemoved()
         XCTAssertEqual(errorCaught.wrappedValue, true)
+    }
+
+    /// Test that quiesce events work when nothing has been sent on the connection
+    func testQuiesceClosesConnection() async throws {
+        let errorCaught = UnsafeMutableTransferBox<Bool>(false)
+        let upgrader = SuccessfulUpgrader(forProtocol: "myproto", requiringHeaders: []) { _ in
+        }
+        let (_, _, connectedServer) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                switch error {
+                case ChannelError.outputClosed:
+                    errorCaught.wrappedValue = true
+                default:
+                    XCTFail("Error: \(error)")
+                }
+            },
+            { _ in }
+        )
+        connectedServer.pipeline.fireUserInboundEventTriggered(ChannelShouldQuiesceEvent())
+        try await connectedServer.closeFuture.get()
+        XCTAssertEqual(errorCaught.wrappedValue, true)
+    }
+
+    /// Test that quiesce events work while we are in the middle of upgrading
+    func testQuiesceClosesConnectionDuringUpgrade() async throws {
+        let errorCaught = UnsafeMutableTransferBox<Bool>(false)
+        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgrader = UpgradeDelayer(
+            forProtocol: "myproto",
+            upgradeRequestedPromise: upgradeRequestPromise,
+            eventLoop: Self.eventLoop
+        )
+        defer {
+            upgrader.unblockUpgrade()
+        }
+        let (_, client, connectedServer) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                switch error {
+                case ChannelError.outputClosed:
+                    errorCaught.wrappedValue = true
+                default:
+                    XCTFail("Error: \(error)")
+                }
+            },
+            { _ in }
+        )
+        let request =
+            "OPTIONS * HTTP/1.1\r\nHost: localhost\r\nUpgrade: myproto\r\nConnection: upgrade\r\n\r\n"
+        XCTAssertNoThrow(try client.writeAndFlush(client.allocator.buffer(string: request)).wait())
+        try await upgradeRequestPromise.futureResult.get()
+        connectedServer.pipeline.fireUserInboundEventTriggered(ChannelShouldQuiesceEvent())
+        try await connectedServer.closeFuture.get()
+        XCTAssertEqual(errorCaught.wrappedValue, true)
+    }
+
+    /// Test that idle connections close
+    func testIdleTimeoutClosesConnection() async throws {
+        let timeoutErrorCaught = UnsafeMutableTransferBox<TimeAmount?>(nil)
+        let timeout = TimeAmount.milliseconds(200)
+
+        let upgrader = SuccessfulUpgrader(forProtocol: "myproto", requiringHeaders: []) { _ in
+        }
+        let (_, _, connectedServer) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            upgradeTimeout: timeout,
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                switch error {
+                case ChannelError.connectTimeout(let timeAmount):
+                    timeoutErrorCaught.wrappedValue = timeAmount
+                default:
+                    XCTFail("Error: \(error)")
+                }
+            },
+            { _ in }
+        )
+        try await connectedServer.closeFuture.get()
+        XCTAssertEqual(timeoutErrorCaught.wrappedValue, timeout)
+    }
+
+    /// Test that idle connections do not close if we have receive a full upgrade request
+    func testIdleTimeoutDoesNotCloseConnectionDuringUpgrade() async throws {
+        let completedPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgradeRequestPromise = Self.eventLoop.makePromise(of: Void.self)
+        let upgrader = UpgradeDelayer(
+            forProtocol: "myproto",
+            upgradeRequestedPromise: upgradeRequestPromise,
+            eventLoop: Self.eventLoop
+        )
+
+        let (_, client, _) = try setUpTestWithAutoremoval(
+            upgraders: [upgrader],
+            upgradeTimeout: .milliseconds(100),
+            extraHandlers: [],
+            upgradeErrorHandler: { error in
+                completedPromise.fail(error)
+            },
+            { _ in
+                completedPromise.succeed()
+            }
+        )
+        let request =
+            "OPTIONS * HTTP/1.1\r\nHost: localhost\r\nUpgrade: myproto\r\nConnection: upgrade\r\n\r\n"
+        XCTAssertNoThrow(try client.writeAndFlush(client.allocator.buffer(string: request)).wait())
+        try await upgradeRequestPromise.futureResult.get()
+        try await Task.sleep(for: .milliseconds(300))
+        upgrader.unblockUpgrade()
+        try await completedPromise.futureResult.get()
     }
 }
