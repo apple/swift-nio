@@ -68,6 +68,9 @@ extension String {
     ///
     /// We implement this check directly.
     fileprivate var isValidHeaderFieldName: Bool {
+        guard !self.isEmpty else {
+            return false
+        }
         let fastResult = self.utf8.withContiguousStorageIfAvailable { ptr in
             ptr.allSatisfy { $0.isValidHeaderFieldNameByte }
         }
