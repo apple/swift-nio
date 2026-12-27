@@ -383,11 +383,6 @@ extension ReadableFileHandleProtocol {
 
         let isSeekable = !info.type.isUnseekable
         if isSeekable {
-            // Limit the size of single shot reads. If the system is busy then avoid slowing down other
-            // work by blocking an I/O executor thread while doing a large read. The limit is somewhat
-            // arbitrary.
-            let singleShotReadLimit = 64 * 1024 * 1024
-
             // If the file size isn't 0 but the read size is, then it means that
             // we are intending to read an empty fragment: we can just return
             // fast and skip any reads.
@@ -404,7 +399,7 @@ extension ReadableFileHandleProtocol {
                 forceChunkedRead = true
             }
 
-            if !forceChunkedRead, readSize <= singleShotReadLimit {
+            if !forceChunkedRead, readSize <= ByteCount.singleShotReadLimit.bytes {
                 return try await self.readChunk(
                     fromAbsoluteOffset: offset,
                     length: .bytes(Int64(readSize))

@@ -1085,50 +1085,7 @@ extension SystemFileHandle: WritableFileHandleProtocol {
         toAbsoluteOffset offset: Int64
     ) async throws -> Int64 {
         try await self.threadPool.runIfActive { [sendableView] in
-            try sendableView._withUnsafeDescriptor { descriptor in
-                try descriptor.write(contentsOf: bytes, toAbsoluteOffset: offset)
-                    .flatMapError { error in
-                        if let errno = error as? Errno, errno == .illegalSeek || errno == .noSuchAddressOrDevice {
-                            guard offset == 0 else {
-                                return .failure(
-                                    FileSystemError(
-                                        code: .unsupported,
-                                        message: "File is unseekable.",
-                                        cause: nil,
-                                        location: .here()
-                                    )
-                                )
-                            }
-
-                            return descriptor.write(contentsOf: bytes)
-                                .mapError { error in
-                                    FileSystemError.write(
-                                        usingSyscall: .write,
-                                        error: error,
-                                        path: sendableView.path,
-                                        location: .here()
-                                    )
-                                }
-                        } else {
-                            return .failure(
-                                FileSystemError.write(
-                                    usingSyscall: .pwrite,
-                                    error: error,
-                                    path: sendableView.path,
-                                    location: .here()
-                                )
-                            )
-                        }
-                    }
-                    .get()
-            } onUnavailable: {
-                FileSystemError(
-                    code: .closed,
-                    message: "Couldn't write bytes, the file '\(sendableView.path)' is closed.",
-                    cause: nil,
-                    location: .here()
-                )
-            }
+            try sendableView._write(contentsOf: bytes, toAbsoluteOffset: offset)
         }
     }
 
@@ -1141,6 +1098,79 @@ extension SystemFileHandle: WritableFileHandleProtocol {
 
 @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
 extension SystemFileHandle.SendableView {
+    /// Returns the contents of the file, or `nil` if a single read isn't enough to load them or to
+    /// find out why they can't be loaded.
+    func _readWholeFile(maximumSizeAllowed: ByteCount) -> ByteBuffer? {
+        guard
+            let descriptor = self.descriptorIfAvailable(),
+            let info = try? self._info().get(),
+            info.type == .regular,
+            info.size <= min(maximumSizeAllowed, .singleShotReadLimit).bytes,
+            maximumSizeAllowed <= .byteBufferCapacity || maximumSizeAllowed == .unlimited,
+            // Files in procfs, for example, have contents but no size. The file is only known to be
+            // empty if there's nothing to read. Some of them return nothing if the buffer is tiny.
+            let bytes = try? descriptor.readChunk(
+                fromAbsoluteOffset: 0,
+                length: info.size > 0 ? info.size : 4096
+            ).get(),
+            info.size > 0 || bytes.readableBytes == 0
+        else {
+            return nil
+        }
+
+        return bytes
+    }
+
+    func _write(
+        contentsOf bytes: some (Sequence<UInt8> & Sendable),
+        toAbsoluteOffset offset: Int64
+    ) throws -> Int64 {
+        try self._withUnsafeDescriptor { descriptor in
+            try descriptor.write(contentsOf: bytes, toAbsoluteOffset: offset)
+                .flatMapError { error in
+                    if let errno = error as? Errno, errno == .illegalSeek || errno == .noSuchAddressOrDevice {
+                        guard offset == 0 else {
+                            return .failure(
+                                FileSystemError(
+                                    code: .unsupported,
+                                    message: "File is unseekable.",
+                                    cause: nil,
+                                    location: .here()
+                                )
+                            )
+                        }
+
+                        return descriptor.write(contentsOf: bytes)
+                            .mapError { error in
+                                FileSystemError.write(
+                                    usingSyscall: .write,
+                                    error: error,
+                                    path: self.path,
+                                    location: .here()
+                                )
+                            }
+                    } else {
+                        return .failure(
+                            FileSystemError.write(
+                                usingSyscall: .pwrite,
+                                error: error,
+                                path: self.path,
+                                location: .here()
+                            )
+                        )
+                    }
+                }
+                .get()
+        } onUnavailable: {
+            FileSystemError(
+                code: .closed,
+                message: "Couldn't write bytes, the file '\(self.path)' is closed.",
+                cause: nil,
+                location: .here()
+            )
+        }
+    }
+
     func _resize(to size: ByteCount) -> Result<(), FileSystemError> {
         self._withUnsafeDescriptorResult { descriptor in
             Result {

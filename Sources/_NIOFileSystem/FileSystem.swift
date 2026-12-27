@@ -841,6 +841,63 @@ extension FileSystem {
         }
     }
 
+    /// Reads the contents of the file at `path`.
+    ///
+    /// The file is opened, read and closed in a single thread pool job where possible. If each step
+    /// was its own job then concurrent callers could all open their files before any of them is
+    /// closed, and run out of file descriptors.
+    internal func _readFile(
+        at path: FilePath,
+        maximumSizeAllowed: ByteCount
+    ) async throws -> ByteBuffer {
+        let result = try await self.threadPool.runIfActive {
+            let handle = try self._openFile(forReadingAt: path, options: OpenOptions.Read()).get()
+            let sendableView = handle.fileHandle.systemFileHandle.sendableView
+            let contents = sendableView._readWholeFile(maximumSizeAllowed: maximumSizeAllowed)
+            // The caller must close the handle if there are no contents.
+            if contents != nil {
+                try sendableView._close(materialize: true).get()
+            }
+            return UnsafeTransfer((handle, contents))
+        }
+
+        let (handle, contents) = result.wrappedValue
+        if let contents {
+            return contents
+        }
+
+        return try await withUncancellableTearDown {
+            try await handle.readToEnd(maximumSizeAllowed: maximumSizeAllowed)
+        } tearDown: { _ in
+            try await handle.close()
+        }
+    }
+
+    /// Writes `bytes` to the file at `path`, opening and closing it in the same thread pool job for
+    /// the same reason as ``_readFile(at:maximumSizeAllowed:)``.
+    internal func _writeFile(
+        at path: FilePath,
+        contentsOf bytes: some (Sequence<UInt8> & Sendable),
+        toAbsoluteOffset offset: Int64,
+        options: OpenOptions.Write
+    ) async throws -> Int64 {
+        try await self.threadPool.runIfActive {
+            let handle = try self._openFile(forWritingAt: path, options: options).get()
+            let sendableView = handle.fileHandle.systemFileHandle.sendableView
+
+            let bytesWritten: Int64
+            do {
+                bytesWritten = try sendableView._write(contentsOf: bytes, toAbsoluteOffset: offset)
+            } catch {
+                try sendableView._close(materialize: false).get()
+                throw error
+            }
+
+            try sendableView._close(materialize: true).get()
+            return bytesWritten
+        }
+    }
+
     /// Opens the directory at `path` and returns ``DirectoryFileHandle`` or ``FileSystemError``.
     private func _openDirectory(
         at path: FilePath,

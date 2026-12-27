@@ -131,6 +131,11 @@ extension ByteCount {
         return ByteCount(bytes: Int64(byteBufferMaxIndex))
     }
 
+    /// The largest file to load with a single read. If the system is busy then avoid slowing down
+    /// other work by blocking an I/O executor thread while doing a large read. The limit is somewhat
+    /// arbitrary.
+    internal static var singleShotReadLimit: ByteCount { .mebibytes(64) }
+
     /// A ``ByteCount`` for an unlimited amount of bytes.
     public static var unlimited: ByteCount {
         ByteCount(bytes: .max)
