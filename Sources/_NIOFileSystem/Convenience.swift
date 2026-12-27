@@ -79,7 +79,16 @@ extension Sequence<UInt8> where Self: Sendable {
         options: OpenOptions.Write = .newFile(replaceExisting: false),
         fileSystem: some FileSystemProtocol
     ) async throws -> Int64 {
-        try await fileSystem.withFileHandle(forWritingAt: path, options: options) { handle in
+        if let fileSystem = fileSystem as? FileSystem {
+            return try await fileSystem._writeFile(
+                at: path,
+                contentsOf: self,
+                toAbsoluteOffset: offset,
+                options: options
+            )
+        }
+
+        return try await fileSystem.withFileHandle(forWritingAt: path, options: options) { handle in
             try await handle.write(contentsOf: self, toAbsoluteOffset: offset)
         }
     }

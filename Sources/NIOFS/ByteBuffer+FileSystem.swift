@@ -27,6 +27,11 @@ extension ByteBuffer {
         maximumSizeAllowed: ByteCount,
         fileSystem: some FileSystemProtocol
     ) async throws {
+        if let fileSystem = fileSystem as? FileSystem {
+            self = try await fileSystem._readFile(at: path, maximumSizeAllowed: maximumSizeAllowed)
+            return
+        }
+
         self = try await fileSystem.withFileHandle(forReadingAt: path) { handle in
             try await handle.readToEnd(
                 fromAbsoluteOffset: 0,
