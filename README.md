@@ -329,7 +329,7 @@ have a few prerequisites installed on your system.
 #### Ubuntu 18.04
 
 ```
-# install swift tarball from https://swift.org/downloads
+# install swift tarball
 apt-get install -y git curl libatomic1 libxml2 netcat-openbsd lsof perl
 ```
 
