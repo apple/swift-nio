@@ -32,6 +32,7 @@ extension FileSystem {
     func copyDirectoryParallel(
         from sourcePath: FilePath,
         to destinationPath: FilePath,
+        replaceExisting: Bool,
         maxConcurrentOperations: Int,
         shouldProceedAfterError:
             @escaping @Sendable (
@@ -101,6 +102,7 @@ extension FileSystem {
                             from: from,
                             to: to,
                             yield: yield,
+                            replaceExisting: replaceExisting,
                             shouldProceedAfterError: shouldProceedAfterError,
                             shouldCopyItem: shouldCopyItem
                         )
