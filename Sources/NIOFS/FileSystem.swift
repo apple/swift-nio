@@ -326,13 +326,17 @@ public struct FileSystem: Sendable, FileSystemProtocol {
     /// This function is platform dependent. On Darwin the `copyfile(2)` system call is used and
     /// items are cloned where possible. On Linux the `sendfile(2)` system call is used.
     ///
-    /// When `replaceExisting` is `true`, regular files are atomically replaced using `COPYFILE_UNLINK`
-    /// on Darwin or a temporary file followed by `renameat2(2)` on Linux. Symbolic links are
-    /// atomically replaced using a temporary symlink followed by `renamex_np(2)` on Darwin or
-    /// `renameat2(2)` on Linux.
-    ///
-    /// Note that `replaceExisting` is ignored for directories and implemented only for regular
-    /// files and symbolic links.
+    /// When `replaceExisting` is `true`, regular files are atomically replaced using
+    /// `COPYFILE_UNLINK` on Darwin or a temporary file followed by `renameat2(2)` on Linux, and
+    /// symbolic links are atomically replaced using a temporary symlink followed by
+    /// `renamex_np(2)` on Darwin or `renameat2(2)` on Linux. If both the source and the
+    /// destination are directories, the source's contents are merged into the destination
+    /// non-atomically: missing directories are created, existing directories are reused with their
+    /// permissions and extended attributes left untouched, and each regular file and symbolic link
+    /// is copied as described above, so each one is replaced atomically but the merge as a whole
+    /// is not. Items in the destination that don't exist in the source are left in place.
+    /// Replacing a directory with a non-directory (or vice versa) is an error, as is merging into a
+    /// symbolic link that points to a directory.
     public func copyItem(
         at sourcePath: NIOFilePath,
         to destinationPath: NIOFilePath,
@@ -382,6 +386,7 @@ public struct FileSystem: Sendable, FileSystemProtocol {
                     from: sourcePath.underlying,
                     to: destinationPath.underlying,
                     strategy: copyStrategy,
+                    replaceExisting: replaceExisting,
                     shouldProceedAfterError: shouldProceedAfterError
                 ) { source, destination in
                     await shouldCopyItem(source, .init(destination))
@@ -998,6 +1003,7 @@ extension FileSystem {
     private func prepareDirectoryForRecusiveCopy(
         from sourcePath: FilePath,
         to destinationPath: FilePath,
+        replaceExisting: Bool,
         shouldProceedAfterError:
             @escaping @Sendable (
                 _ entry: DirectoryEntry,
@@ -1012,36 +1018,56 @@ extension FileSystem {
         try await self.withDirectoryHandle(atPath: NIOFilePath(sourcePath)) { dir in
             // Grab the directory info to copy permissions.
             let info = try await dir.info()
-            try await self.createDirectory(
-                at: NIOFilePath(destinationPath),
-                withIntermediateDirectories: false,
-                permissions: info.permissions,
-                idempotent: false  // Fail if the destination dir already exists.
-            )
 
-            #if !os(Android)
-            // Copy over extended attributes, if any exist.
-            do {
-                let attributes = try await dir.attributeNames()
+            if replaceExisting,
+                let existing = try await self.info(
+                    forFileAt: NIOFilePath(destinationPath),
+                    infoAboutSymbolicLink: true
+                )
+            {
+                // Don't follow symbolic links: merging into the target of a link could write
+                // outside of the destination.
+                guard existing.type == .directory else {
+                    throw FileSystemError.mkdir(
+                        errno: .fileExists,
+                        path: destinationPath,
+                        location: .here()
+                    )
+                }
+            } else {
+                try await self.createDirectory(
+                    at: NIOFilePath(destinationPath),
+                    withIntermediateDirectories: false,
+                    permissions: info.permissions,
+                    idempotent: false  // Fail if the destination dir already exists.
+                )
 
-                if !attributes.isEmpty {
-                    try await self.withDirectoryHandle(
-                        atPath: NIOFilePath(destinationPath)
-                    ) { destinationDir in
-                        for attribute in attributes {
-                            let value = try await dir.valueForAttribute(attribute)
-                            try await destinationDir.updateValueForAttribute(
-                                value,
-                                attribute: attribute
-                            )
+                #if !os(Android)
+                // Copy over extended attributes, if any exist.
+                do {
+                    let attributes = try await dir.attributeNames()
+
+                    if !attributes.isEmpty {
+                        try await self.withDirectoryHandle(
+                            atPath: NIOFilePath(destinationPath)
+                        ) { destinationDir in
+                            for attribute in attributes {
+                                let value = try await dir.valueForAttribute(attribute)
+                                try await destinationDir.updateValueForAttribute(
+                                    value,
+                                    attribute: attribute
+                                )
+                            }
                         }
                     }
+                } catch let error as FileSystemError where error.code == .unsupported {
+                    // Not all file systems support extended attributes. Swallow errors
+                    // indicating this.
+                    ()
                 }
-            } catch let error as FileSystemError where error.code == .unsupported {
-                // Not all file systems support extended attributes. Swallow errors indicating this.
-                ()
+                #endif
             }
-            #endif
+
             // Build a list of items the caller needs to deal with, then do any further work after
             // closing the current directory.
             var contentsToCopy = [DirCopyItem]()
@@ -1091,6 +1117,7 @@ extension FileSystem {
     private func copyDirectorySequential(
         from sourcePath: FilePath,
         to destinationPath: FilePath,
+        replaceExisting: Bool,
         shouldProceedAfterError:
             @escaping @Sendable (
                 _ entry: DirectoryEntry,
@@ -1108,6 +1135,7 @@ extension FileSystem {
         let toCopy = try await self.prepareDirectoryForRecusiveCopy(
             from: sourcePath,
             to: destinationPath,
+            replaceExisting: replaceExisting,
             shouldProceedAfterError: shouldProceedAfterError,
             shouldCopyItem: shouldCopyItem
         )
@@ -1127,7 +1155,7 @@ extension FileSystem {
                         try await self.copyRegularFile(
                             from: source.path.underlying,
                             to: destination,
-                            replaceExisting: false
+                            replaceExisting: replaceExisting
                         )
                     } catch {
                         try await shouldProceedAfterError(source, error)
@@ -1137,7 +1165,8 @@ extension FileSystem {
                     do {
                         try await self.copySymbolicLink(
                             from: source.path.underlying,
-                            to: destination
+                            to: destination,
+                            replaceExisting: replaceExisting
                         )
                     } catch {
                         try await shouldProceedAfterError(source, error)
@@ -1147,6 +1176,7 @@ extension FileSystem {
                     try await self.copyDirectorySequential(
                         from: source.path.underlying,
                         to: destination,
+                        replaceExisting: replaceExisting,
                         shouldProceedAfterError: shouldProceedAfterError,
                         shouldCopyItem: shouldCopyItem
                     )
@@ -1173,6 +1203,7 @@ extension FileSystem {
         from sourcePath: FilePath,
         to destinationPath: FilePath,
         strategy copyStrategy: CopyStrategy,
+        replaceExisting: Bool,
         shouldProceedAfterError:
             @escaping @Sendable (
                 _ entry: DirectoryEntry,
@@ -1189,6 +1220,7 @@ extension FileSystem {
             return try await self.copyDirectorySequential(
                 from: sourcePath,
                 to: destinationPath,
+                replaceExisting: replaceExisting,
                 shouldProceedAfterError: shouldProceedAfterError,
                 shouldCopyItem: shouldCopyItem
             )
@@ -1205,6 +1237,7 @@ extension FileSystem {
             return try await self.copyDirectoryParallel(
                 from: sourcePath,
                 to: destinationPath,
+                replaceExisting: replaceExisting,
                 maxConcurrentOperations: limitValue,
                 shouldProceedAfterError: shouldProceedAfterError,
                 shouldCopyItem: shouldCopyItem
@@ -1219,6 +1252,7 @@ extension FileSystem {
         from: DirectoryEntry,
         to: FilePath,
         yield: @Sendable ([DirCopyItem]) -> Void,
+        replaceExisting: Bool,
         shouldProceedAfterError:
             @escaping @Sendable (
                 _ source: DirectoryEntry,
@@ -1236,7 +1270,7 @@ extension FileSystem {
                 try await self.copyRegularFile(
                     from: from.path.underlying,
                     to: to,
-                    replaceExisting: false
+                    replaceExisting: replaceExisting
                 )
             } catch {
                 try await shouldProceedAfterError(from, error)
@@ -1246,7 +1280,8 @@ extension FileSystem {
             do {
                 try await self.copySymbolicLink(
                     from: from.path.underlying,
-                    to: to
+                    to: to,
+                    replaceExisting: replaceExisting
                 )
             } catch {
                 try await shouldProceedAfterError(from, error)
@@ -1257,6 +1292,7 @@ extension FileSystem {
                 let addToQueue = try await self.prepareDirectoryForRecusiveCopy(
                     from: from.path.underlying,
                     to: to,
+                    replaceExisting: replaceExisting,
                     shouldProceedAfterError: shouldProceedAfterError,
                     shouldCopyItem: shouldCopyItem
                 )
@@ -1307,6 +1343,21 @@ extension FileSystem {
         //    COPYFILE_STAT | COPYFILE_ACL | COPYFILE_XATTR | COPYFILE_DATA
         var flags = copyfile_flags_t(COPYFILE_CLONE) | copyfile_flags_t(COPYFILE_ALL)
         if replaceExisting {
+            // When merging two directories (copying the source directory onto an existing
+            // destination directory), a file in the source may have the same name as a directory in
+            // the destination. On Darwin, COPYFILE_UNLINK would delete that directory if it's empty
+            // and put the file in its place. Fail instead, so a file never replaces a directory.
+            let existing = self._info(forFileAt: destinationPath, infoAboutSymbolicLink: true)
+            if case let .success(info?) = existing, info.type == .directory {
+                return .failure(
+                    FileSystemError.copyfile(
+                        errno: .isDirectory,
+                        from: sourcePath,
+                        to: destinationPath,
+                        location: .here()
+                    )
+                )
+            }
             flags |= copyfile_flags_t(COPYFILE_UNLINK)
         }
 

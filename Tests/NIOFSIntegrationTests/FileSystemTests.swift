@@ -2488,6 +2488,47 @@ extension FileSystemTests {
         }
     }
 
+    func testCopyFileReplacingEmptyDirectoryFails() async throws {
+        let sourceContent: [UInt8] = [1, 2, 3]
+        let source = try await self.fs.temporaryFilePath()
+        _ = try await self.fs.withFileHandle(
+            forWritingAt: source,
+            options: .newFile(replaceExisting: false)
+        ) { handle in
+            try await handle.write(contentsOf: sourceContent, toAbsoluteOffset: 0)
+        }
+
+        // the destination is an empty directory
+        let destination = try await self.fs.temporaryFilePath()
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+
+        // should fail: a directory can't be replaced with a file, even an empty one
+        await XCTAssertThrowsFileSystemErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: .platformDefault,
+                replaceExisting: true,
+                shouldProceedAfterError: { _, error in throw error },
+                shouldCopyItem: { _, _ in true }
+            )
+        } onError: { error in
+            XCTAssertEqual((error.cause as? FileSystemError.SystemCallError)?.errno, .isDirectory)
+        }
+
+        // verify the destination is still an empty directory
+        let destinationInfo = try await self.fs.info(forFileAt: destination, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationInfo?.type, .directory)
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, [])
+
+        // verify the source is unchanged
+        try await self.fs.withFileHandle(forReadingAt: source) { handle in
+            let contents = try await handle.readToEnd(maximumSizeAllowed: .bytes(1024))
+            XCTAssertEqual(Array(buffer: contents), sourceContent)
+        }
+    }
+
     func testCopyFileReplacingExistingSymlinkSucceeds() async throws {
         let sourceContent: [UInt8] = [10, 20, 30]
         let source = try await self.fs.temporaryFilePath()
@@ -2777,6 +2818,1639 @@ extension FileSystemTests {
 
         let sourceTargetAfterCopy = try await self.fs.destinationOfSymbolicLink(at: source)
         XCTAssertEqual(sourceTargetAfterCopy, sourceTarget)
+    }
+
+    func testCopyDirectoryWithReplaceExistingMergesIntoExistingDirectorySequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingMergesIntoExistingDirectory(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingMergesIntoExistingDirectoryParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingMergesIntoExistingDirectory(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingMergesIntoExistingDirectoryParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingMergesIntoExistingDirectory(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` merges the
+    /// source into the destination:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     ├── file1.txt           ├── file1.txt
+    ///     └── file2.txt           └── file2.txt
+    ///
+    ///     destination/            destination/
+    ///     ├── file1.txt           ├── file1.txt        replaced
+    ///     └── file3.txt           ├── file2.txt        added
+    ///                             └── file3.txt        kept
+    private func testCopyDirectoryWithReplaceExistingMergesIntoExistingDirectory(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+        let sourceFile2 = NIOFilePath(source.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+        try await "source-file-2".write(toFileAt: sourceFile2, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationFile1 = NIOFilePath(destination.underlying.appending("file1.txt"))
+        let destinationFile3 = NIOFilePath(destination.underlying.appending("file3.txt"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await "destination-file-1".write(toFileAt: destinationFile1, fileSystem: self.fs)
+        try await "destination-file-3".write(toFileAt: destinationFile3, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["file1.txt", "file2.txt", "file3.txt"])
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile1Contents, "source-file-1", "file1.txt should be replaced by the source's copy")
+
+        let destinationFile2 = NIOFilePath(destination.underlying.appending("file2.txt"))
+        let destinationFile2Contents = try await String(contentsOf: destinationFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile2Contents, "source-file-2", "file2.txt is only in the source and should be added")
+
+        let destinationFile3Contents = try await String(contentsOf: destinationFile3, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile3Contents,
+            "destination-file-3",
+            "file3.txt is only in the destination and should be kept"
+        )
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["file1.txt", "file2.txt"])
+
+        let sourceFile1Contents = try await String(contentsOf: sourceFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile1Contents, "source-file-1", "file1.txt in the source should be unchanged")
+
+        let sourceFile2Contents = try await String(contentsOf: sourceFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile2Contents, "source-file-2", "file2.txt in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingMergesNestedDirectoriesSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingMergesNestedDirectories(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingMergesNestedDirectoriesParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingMergesNestedDirectories(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingMergesNestedDirectoriesParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingMergesNestedDirectories(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` merges
+    /// subdirectories that exist in both the same way as the top-level directory:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── nested/             └── nested/
+    ///         ├── file1.txt           ├── file1.txt
+    ///         └── file2.txt           └── file2.txt
+    ///
+    ///     destination/            destination/
+    ///     └── nested/             └── nested/          merged
+    ///         ├── file1.txt           ├── file1.txt    replaced
+    ///         └── file3.txt           ├── file2.txt    added
+    ///                                 └── file3.txt    kept
+    private func testCopyDirectoryWithReplaceExistingMergesNestedDirectories(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+        let sourceFile1 = NIOFilePath(sourceNested.underlying.appending("file1.txt"))
+        let sourceFile2 = NIOFilePath(sourceNested.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: sourceNested, withIntermediateDirectories: true)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+        try await "source-file-2".write(toFileAt: sourceFile2, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+        let destinationFile1 = NIOFilePath(destinationNested.underlying.appending("file1.txt"))
+        let destinationFile3 = NIOFilePath(destinationNested.underlying.appending("file3.txt"))
+
+        try await self.fs.createDirectory(at: destinationNested, withIntermediateDirectories: true)
+        try await "destination-file-1".write(toFileAt: destinationFile1, fileSystem: self.fs)
+        try await "destination-file-3".write(toFileAt: destinationFile3, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNestedNames = try await self.namesOfItems(inDirectoryAt: destinationNested)
+        XCTAssertEqual(destinationNestedNames, ["file1.txt", "file2.txt", "file3.txt"])
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile1Contents,
+            "source-file-1",
+            "nested/file1.txt in the destination should be replaced by the source's copy"
+        )
+
+        let destinationFile2 = NIOFilePath(destinationNested.underlying.appending("file2.txt"))
+        let destinationFile2Contents = try await String(contentsOf: destinationFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile2Contents,
+            "source-file-2",
+            "nested/file2.txt is only in the source and should be added"
+        )
+
+        let destinationFile3Contents = try await String(contentsOf: destinationFile3, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile3Contents,
+            "destination-file-3",
+            "nested/file3.txt is only in the destination and should be kept"
+        )
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["nested"])
+
+        let sourceNestedNames = try await self.namesOfItems(inDirectoryAt: sourceNested)
+        XCTAssertEqual(sourceNestedNames, ["file1.txt", "file2.txt"])
+
+        let sourceFile1Contents = try await String(contentsOf: sourceFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile1Contents, "source-file-1", "nested/file1.txt in the source should be unchanged")
+
+        let sourceFile2Contents = try await String(contentsOf: sourceFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile2Contents, "source-file-2", "nested/file2.txt in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingCreatesMissingDestinationSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCreatesMissingDestination(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingCreatesMissingDestinationParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCreatesMissingDestination(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingCreatesMissingDestinationParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCreatesMissingDestination(.platformDefault)
+    }
+
+    /// Copying a directory to a destination that doesn't exist with `replaceExisting: true`
+    /// creates the destination, like a copy without `replaceExisting`:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     ├── file1.txt           ├── file1.txt
+    ///     └── file2.txt           └── file2.txt
+    ///
+    ///                             destination/         created
+    ///                             ├── file1.txt        added
+    ///                             └── file2.txt        added
+    private func testCopyDirectoryWithReplaceExistingCreatesMissingDestination(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+        let sourceFile2 = NIOFilePath(source.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+        try await "source-file-2".write(toFileAt: sourceFile2, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["file1.txt", "file2.txt"])
+
+        let destinationFile1 = NIOFilePath(destination.underlying.appending("file1.txt"))
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile1Contents, "source-file-1", "file1.txt should be copied from the source")
+
+        let destinationFile2 = NIOFilePath(destination.underlying.appending("file2.txt"))
+        let destinationFile2Contents = try await String(contentsOf: destinationFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile2Contents, "source-file-2", "file2.txt should be copied from the source")
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["file1.txt", "file2.txt"])
+
+        let sourceFile1Contents = try await String(contentsOf: sourceFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile1Contents, "source-file-1", "file1.txt in the source should be unchanged")
+
+        let sourceFile2Contents = try await String(contentsOf: sourceFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile2Contents, "source-file-2", "file2.txt in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingCopiesDirectoriesOnlyInSourceSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCopiesDirectoriesOnlyInSource(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingCopiesDirectoriesOnlyInSourceParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCopiesDirectoriesOnlyInSource(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingCopiesDirectoriesOnlyInSourceParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCopiesDirectoriesOnlyInSource(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` copies
+    /// subdirectories that are only in the source:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── nested/             └── nested/
+    ///         └── file1.txt           └── file1.txt
+    ///
+    ///     destination/            destination/
+    ///                             └── nested/          added
+    ///                                 └── file1.txt    added
+    private func testCopyDirectoryWithReplaceExistingCopiesDirectoriesOnlyInSource(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+        let sourceFile1 = NIOFilePath(sourceNested.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: sourceNested, withIntermediateDirectories: true)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+        let destinationNestedNames = try await self.namesOfItems(inDirectoryAt: destinationNested)
+        XCTAssertEqual(destinationNestedNames, ["file1.txt"])
+
+        let destinationFile1 = NIOFilePath(destinationNested.underlying.appending("file1.txt"))
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile1Contents,
+            "source-file-1",
+            "nested/file1.txt is only in the source and should be added"
+        )
+
+        let sourceNestedNames = try await self.namesOfItems(inDirectoryAt: sourceNested)
+        XCTAssertEqual(sourceNestedNames, ["file1.txt"])
+
+        let sourceFile1Contents = try await String(contentsOf: sourceFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile1Contents, "source-file-1", "nested/file1.txt in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingKeepsDirectoriesOnlyInDestinationSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingKeepsDirectoriesOnlyInDestination(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingKeepsDirectoriesOnlyInDestinationParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingKeepsDirectoriesOnlyInDestination(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingKeepsDirectoriesOnlyInDestinationParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingKeepsDirectoriesOnlyInDestination(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` leaves
+    /// subdirectories that are only in the destination untouched:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── file1.txt           └── file1.txt
+    ///
+    ///     destination/            destination/
+    ///     └── nested/             ├── file1.txt        added
+    ///         └── file2.txt       └── nested/          kept
+    ///                                 └── file2.txt    kept
+    private func testCopyDirectoryWithReplaceExistingKeepsDirectoriesOnlyInDestination(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+        let destinationFile2 = NIOFilePath(destinationNested.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: destinationNested, withIntermediateDirectories: true)
+        try await "destination-file-2".write(toFileAt: destinationFile2, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["file1.txt", "nested"])
+
+        let destinationFile1 = NIOFilePath(destination.underlying.appending("file1.txt"))
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile1Contents, "source-file-1", "file1.txt is only in the source and should be added")
+
+        let destinationNestedNames = try await self.namesOfItems(inDirectoryAt: destinationNested)
+        XCTAssertEqual(destinationNestedNames, ["file2.txt"])
+
+        let destinationFile2Contents = try await String(contentsOf: destinationFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile2Contents,
+            "destination-file-2",
+            "nested/file2.txt is only in the destination and should be kept"
+        )
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["file1.txt"])
+
+        let sourceFile1Contents = try await String(contentsOf: sourceFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile1Contents, "source-file-1", "file1.txt in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinksSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesSymbolicLinks(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinksParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesSymbolicLinks(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinksParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesSymbolicLinks(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` replaces
+    /// symbolic links in the destination with the source's symbolic links:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── link -> source-target       └── link -> source-target
+    ///
+    ///     destination/                    destination/
+    ///     └── link -> destination-target  └── link -> source-target    replaced
+    private func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinks(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceLink = NIOFilePath(source.underlying.appending("link"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await self.fs.createSymbolicLink(at: sourceLink, withDestination: "source-target")
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationLink = NIOFilePath(destination.underlying.appending("link"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await self.fs.createSymbolicLink(at: destinationLink, withDestination: "destination-target")
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["link"])
+
+        let destinationLinkTarget = try await self.fs.destinationOfSymbolicLink(at: destinationLink)
+        XCTAssertEqual(destinationLinkTarget, "source-target", "link should be replaced by the source's link")
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["link"])
+
+        let sourceLinkTarget = try await self.fs.destinationOfSymbolicLink(at: sourceLink)
+        XCTAssertEqual(sourceLinkTarget, "source-target", "link in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotWriteThroughSymbolicLinksSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotWriteThroughSymbolicLinks(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotWriteThroughSymbolicLinksParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotWriteThroughSymbolicLinks(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotWriteThroughSymbolicLinksParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotWriteThroughSymbolicLinks(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` replaces a
+    /// symbolic link in the destination with the source's file, rather than writing through the
+    /// link to its target:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── file1.txt                   └── file1.txt
+    ///
+    ///     destination/                    destination/
+    ///     └── file1.txt -> ../outside.txt └── file1.txt                replaced by a file
+    ///
+    ///     outside.txt                     outside.txt                  (unchanged)
+    private func testCopyDirectoryWithReplaceExistingDoesNotWriteThroughSymbolicLinks(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let outside = NIOFilePath(root.underlying.appending("outside.txt"))
+
+        try await "outside".write(toFileAt: outside, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationFile1 = NIOFilePath(destination.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await self.fs.createSymbolicLink(at: destinationFile1, withDestination: "../outside.txt")
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["file1.txt"])
+
+        let destinationFile1Info = try await self.fs.info(forFileAt: destinationFile1, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationFile1Info?.type, .regular, "file1.txt should be replaced by a regular file")
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile1Contents, "source-file-1", "file1.txt should be replaced by the source's copy")
+
+        let outsideContents = try await String(contentsOf: outside, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(outsideContents, "outside", "the link's target should be unchanged")
+
+        let sourceFile1Contents = try await String(contentsOf: sourceFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile1Contents, "source-file-1", "file1.txt in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingKeepsPermissionsOfExistingDirectorySequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingKeepsPermissionsOfExistingDirectory(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingKeepsPermissionsOfExistingDirectoryParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingKeepsPermissionsOfExistingDirectory(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingKeepsPermissionsOfExistingDirectoryParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingKeepsPermissionsOfExistingDirectory(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` keeps the
+    /// existing directory's permissions:
+    ///
+    ///     Before                       After
+    ///
+    ///     source/       rwxr-x---      source/       rwxr-x---    (unchanged)
+    ///     destination/  rwx------      destination/  rwx------    kept
+    private func testCopyDirectoryWithReplaceExistingKeepsPermissionsOfExistingDirectory(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+
+        try await self.fs.createDirectory(
+            at: source,
+            withIntermediateDirectories: false,
+            permissions: [.ownerReadWriteExecute, .groupReadExecute]
+        )
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+
+        try await self.fs.createDirectory(
+            at: destination,
+            withIntermediateDirectories: false,
+            permissions: .ownerReadWriteExecute
+        )
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationInfo = try await self.fs.info(forFileAt: destination)
+        XCTAssertEqual(
+            destinationInfo?.permissions,
+            .ownerReadWriteExecute,
+            "the existing destination should keep its permissions"
+        )
+
+        let sourceInfo = try await self.fs.info(forFileAt: source)
+        XCTAssertEqual(
+            sourceInfo?.permissions,
+            [.ownerReadWriteExecute, .groupReadExecute],
+            "the source's permissions should be unchanged"
+        )
+    }
+
+    func testCopyDirectoryWithReplaceExistingFromEmptySourceKeepsDestinationSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFromEmptySourceKeepsDestination(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFromEmptySourceKeepsDestinationParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFromEmptySourceKeepsDestination(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFromEmptySourceKeepsDestinationParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFromEmptySourceKeepsDestination(.platformDefault)
+    }
+
+    /// Copying an empty directory onto an existing directory with `replaceExisting: true` leaves
+    /// the destination unchanged:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///
+    ///     destination/            destination/
+    ///     └── file1.txt           └── file1.txt        kept
+    private func testCopyDirectoryWithReplaceExistingFromEmptySourceKeepsDestination(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationFile1 = NIOFilePath(destination.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await "destination-file-1".write(toFileAt: destinationFile1, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["file1.txt"])
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile1Contents,
+            "destination-file-1",
+            "file1.txt is only in the destination and should be kept"
+        )
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, [])
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotReplaceExcludedItemsSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotReplaceExcludedItems(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotReplaceExcludedItemsParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotReplaceExcludedItems(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotReplaceExcludedItemsParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotReplaceExcludedItems(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` doesn't
+    /// replace items that `shouldCopyItem` excludes:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     ├── file1.txt           ├── file1.txt        excluded by shouldCopyItem
+    ///     └── file2.txt           └── file2.txt
+    ///
+    ///     destination/            destination/
+    ///     └── file1.txt           ├── file1.txt        not replaced
+    ///                             └── file2.txt        added
+    private func testCopyDirectoryWithReplaceExistingDoesNotReplaceExcludedItems(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+        let sourceFile2 = NIOFilePath(source.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+        try await "source-file-2".write(toFileAt: sourceFile2, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationFile1 = NIOFilePath(destination.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await "destination-file-1".write(toFileAt: destinationFile1, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { source, _ in source.name != "file1.txt" }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["file1.txt", "file2.txt"])
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile1Contents,
+            "destination-file-1",
+            "file1.txt is excluded from the copy and should not be replaced"
+        )
+
+        let destinationFile2 = NIOFilePath(destination.underlying.appending("file2.txt"))
+        let destinationFile2Contents = try await String(contentsOf: destinationFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile2Contents, "source-file-2", "file2.txt is only in the source and should be added")
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["file1.txt", "file2.txt"])
+    }
+
+    func testCopyDirectoryWithReplaceExistingOntoFileFailsSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingOntoFileFails(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingOntoFileFailsParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingOntoFileFails(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingOntoFileFailsParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingOntoFileFails(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing regular file with `replaceExisting: true` fails and
+    /// leaves the file untouched:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── file1.txt           └── file1.txt
+    ///
+    ///     destination.txt         destination.txt      (unchanged, a regular file)
+    private func testCopyDirectoryWithReplaceExistingOntoFileFails(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination.txt"))
+
+        try await "destination".write(toFileAt: destination, fileSystem: self.fs)
+
+        await XCTAssertThrowsFileSystemErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: strategy,
+                replaceExisting: true,
+                shouldProceedAfterError: { _, error in throw error },
+                shouldCopyItem: { _, _ in true }
+            )
+        } onError: { error in
+            XCTAssertEqual(error.code, .fileAlreadyExists)
+        }
+
+        let destinationInfo = try await self.fs.info(forFileAt: destination, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationInfo?.type, .regular, "destination should still be a regular file")
+
+        let destinationContents = try await String(contentsOf: destination, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationContents, "destination", "destination should be unchanged")
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["file1.txt"])
+    }
+
+    func testCopyDirectoryWithReplaceExistingOntoSymbolicLinkToDirectoryFailsSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingOntoSymbolicLinkToDirectoryFails(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingOntoSymbolicLinkToDirectoryFailsParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingOntoSymbolicLinkToDirectoryFails(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingOntoSymbolicLinkToDirectoryFailsParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingOntoSymbolicLinkToDirectoryFails(.platformDefault)
+    }
+
+    /// Copying a directory onto a symbolic link to a directory with `replaceExisting: true` fails
+    /// rather than following the link, and leaves both the link and its target untouched:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── file1.txt                   └── file1.txt
+    ///
+    ///     destination -> outside          destination -> outside       (unchanged)
+    ///
+    ///     outside/                        outside/                     (unchanged, still empty)
+    private func testCopyDirectoryWithReplaceExistingOntoSymbolicLinkToDirectoryFails(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let outside = NIOFilePath(root.underlying.appending("outside"))
+
+        try await self.fs.createDirectory(at: outside, withIntermediateDirectories: false)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+
+        try await self.fs.createSymbolicLink(at: destination, withDestination: "outside")
+
+        await XCTAssertThrowsFileSystemErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: strategy,
+                replaceExisting: true,
+                shouldProceedAfterError: { _, error in throw error },
+                shouldCopyItem: { _, _ in true }
+            )
+        } onError: { error in
+            XCTAssertEqual(error.code, .fileAlreadyExists)
+        }
+
+        let destinationTarget = try await self.fs.destinationOfSymbolicLink(at: destination)
+        XCTAssertEqual(destinationTarget, "outside", "destination should still be the same symbolic link")
+
+        let outsideNames = try await self.namesOfItems(inDirectoryAt: outside)
+        XCTAssertEqual(outsideNames, [], "nothing should be copied into the link's target")
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["file1.txt"])
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceFileWithDirectorySequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceFileWithDirectory(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceFileWithDirectoryParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceFileWithDirectory(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceFileWithDirectoryParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceFileWithDirectory(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` fails if a
+    /// subdirectory in the source is a regular file in the destination, and leaves the file
+    /// untouched:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── nested/             └── nested/
+    ///
+    ///     destination/            destination/
+    ///     └── nested              └── nested           (unchanged, a regular file)
+    private func testCopyDirectoryWithReplaceExistingFailsToReplaceFileWithDirectory(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+
+        try await self.fs.createDirectory(at: sourceNested, withIntermediateDirectories: true)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await "destination-nested".write(toFileAt: destinationNested, fileSystem: self.fs)
+
+        await XCTAssertThrowsFileSystemErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: strategy,
+                replaceExisting: true,
+                shouldProceedAfterError: { _, error in throw error },
+                shouldCopyItem: { _, _ in true }
+            )
+        } onError: { error in
+            XCTAssertEqual(error.code, .fileAlreadyExists)
+            XCTAssertTrue(
+                error.message.contains(destinationNested.underlying.string),
+                "the copy should fail at nested, not at the destination itself: \(error.message)"
+            )
+        }
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNestedInfo = try await self.fs.info(forFileAt: destinationNested, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationNestedInfo?.type, .regular, "nested should still be a regular file")
+
+        let destinationNestedContents = try await String(
+            contentsOf: destinationNested,
+            maximumSizeAllowed: .bytes(1024)
+        )
+        XCTAssertEqual(destinationNestedContents, "destination-nested", "nested should be unchanged")
+
+        let sourceNames = try await self.namesOfItems(inDirectoryAt: source)
+        XCTAssertEqual(sourceNames, ["nested"])
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithFileSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithFile(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithFileParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithFile(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithFileParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithFile(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` fails if a
+    /// regular file in the source is a directory in the destination, and leaves the directory
+    /// and its contents untouched:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── nested              └── nested
+    ///
+    ///     destination/            destination/
+    ///     └── nested/             └── nested/          (unchanged, a directory)
+    ///         └── file1.txt           └── file1.txt
+    private func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithFile(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-nested".write(toFileAt: sourceNested, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+        let destinationFile1 = NIOFilePath(destinationNested.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: destinationNested, withIntermediateDirectories: true)
+        try await "destination-file-1".write(toFileAt: destinationFile1, fileSystem: self.fs)
+
+        // The error comes from copyfile(3) on Darwin and renameat2(2) on Linux, so its code
+        // differs between platforms.
+        let failedEntries = NIOLockedValueBox<[NIOFilePath]>([])
+        await XCTAssertThrowsErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: strategy,
+                replaceExisting: true,
+                shouldProceedAfterError: { entry, error in
+                    failedEntries.withLockedValue { $0.append(entry.path) }
+                    throw error
+                },
+                shouldCopyItem: { _, _ in true }
+            )
+        }
+        XCTAssertEqual(failedEntries.withLockedValue { $0 }, [sourceNested], "only nested should fail")
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNestedInfo = try await self.fs.info(forFileAt: destinationNested, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationNestedInfo?.type, .directory, "nested should still be a directory")
+
+        let destinationNestedNames = try await self.namesOfItems(inDirectoryAt: destinationNested)
+        XCTAssertEqual(destinationNestedNames, ["file1.txt"])
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile1Contents, "destination-file-1", "nested/file1.txt should be unchanged")
+
+        let sourceNestedContents = try await String(contentsOf: sourceNested, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceNestedContents, "source-nested", "nested in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToMergeIntoSymbolicLinkToDirectorySequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToMergeIntoSymbolicLinkToDirectory(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToMergeIntoSymbolicLinkToDirectoryParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToMergeIntoSymbolicLinkToDirectory(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToMergeIntoSymbolicLinkToDirectoryParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToMergeIntoSymbolicLinkToDirectory(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` fails if a
+    /// subdirectory in the source is a symbolic link to a directory in the destination, rather
+    /// than following the link, and leaves the link and its target untouched:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── nested/                     └── nested/
+    ///         └── file1.txt                   └── file1.txt
+    ///
+    ///     destination/                    destination/
+    ///     └── nested -> ../outside        └── nested -> ../outside     (unchanged)
+    ///
+    ///     outside/                        outside/                     (unchanged, still empty)
+    private func testCopyDirectoryWithReplaceExistingFailsToMergeIntoSymbolicLinkToDirectory(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+        let sourceFile1 = NIOFilePath(sourceNested.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: sourceNested, withIntermediateDirectories: true)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let outside = NIOFilePath(root.underlying.appending("outside"))
+
+        try await self.fs.createDirectory(at: outside, withIntermediateDirectories: false)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await self.fs.createSymbolicLink(at: destinationNested, withDestination: "../outside")
+
+        await XCTAssertThrowsFileSystemErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: strategy,
+                replaceExisting: true,
+                shouldProceedAfterError: { _, error in throw error },
+                shouldCopyItem: { _, _ in true }
+            )
+        } onError: { error in
+            XCTAssertEqual(error.code, .fileAlreadyExists)
+            XCTAssertTrue(
+                error.message.contains(destinationNested.underlying.string),
+                "the copy should fail at nested, not at the destination itself: \(error.message)"
+            )
+        }
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNestedTarget = try await self.fs.destinationOfSymbolicLink(at: destinationNested)
+        XCTAssertEqual(destinationNestedTarget, "../outside", "nested should still be the same symbolic link")
+
+        let outsideNames = try await self.namesOfItems(inDirectoryAt: outside)
+        XCTAssertEqual(outsideNames, [], "nothing should be copied into the link's target")
+
+        let sourceNestedNames = try await self.namesOfItems(inDirectoryAt: sourceNested)
+        XCTAssertEqual(sourceNestedNames, ["file1.txt"])
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceEmptyDirectoryWithFileSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceEmptyDirectoryWithFile(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceEmptyDirectoryWithFileParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceEmptyDirectoryWithFile(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceEmptyDirectoryWithFileParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceEmptyDirectoryWithFile(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` fails if a
+    /// regular file in the source is an empty directory in the destination, and leaves the
+    /// directory untouched:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── nested              └── nested
+    ///
+    ///     destination/            destination/
+    ///     └── nested/             └── nested/          (unchanged, still an empty directory)
+    private func testCopyDirectoryWithReplaceExistingFailsToReplaceEmptyDirectoryWithFile(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-nested".write(toFileAt: sourceNested, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+
+        try await self.fs.createDirectory(at: destinationNested, withIntermediateDirectories: true)
+
+        let failedEntries = NIOLockedValueBox<[NIOFilePath]>([])
+        await XCTAssertThrowsErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: strategy,
+                replaceExisting: true,
+                shouldProceedAfterError: { entry, error in
+                    failedEntries.withLockedValue { $0.append(entry.path) }
+                    throw error
+                },
+                shouldCopyItem: { _, _ in true }
+            )
+        }
+        XCTAssertEqual(failedEntries.withLockedValue { $0 }, [sourceNested], "only nested should fail")
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNestedInfo = try await self.fs.info(forFileAt: destinationNested, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationNestedInfo?.type, .directory, "nested should still be a directory")
+
+        let destinationNestedNames = try await self.namesOfItems(inDirectoryAt: destinationNested)
+        XCTAssertEqual(destinationNestedNames, [], "nested should still be empty")
+
+        let sourceNestedContents = try await String(contentsOf: sourceNested, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceNestedContents, "source-nested", "nested in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithSymbolicLinkSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithSymbolicLink(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithSymbolicLinkParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithSymbolicLink(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithSymbolicLinkParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithSymbolicLink(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` fails if a
+    /// symbolic link in the source is a directory in the destination, rather than following the
+    /// link and merging its target, and leaves the directory untouched:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── nested -> ../link-target    └── nested -> ../link-target
+    ///
+    ///     link-target/                    link-target/                 (unchanged)
+    ///     └── file1.txt                   └── file1.txt
+    ///
+    ///     destination/                    destination/
+    ///     └── nested/                     └── nested/                  (unchanged, a directory)
+    ///         └── file2.txt                   └── file2.txt
+    private func testCopyDirectoryWithReplaceExistingFailsToReplaceDirectoryWithSymbolicLink(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let linkTarget = NIOFilePath(root.underlying.appending("link-target"))
+        let linkTargetFile1 = NIOFilePath(linkTarget.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: linkTarget, withIntermediateDirectories: false)
+        try await "link-target-file-1".write(toFileAt: linkTargetFile1, fileSystem: self.fs)
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await self.fs.createSymbolicLink(at: sourceNested, withDestination: "../link-target")
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+        let destinationFile2 = NIOFilePath(destinationNested.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: destinationNested, withIntermediateDirectories: true)
+        try await "destination-file-2".write(toFileAt: destinationFile2, fileSystem: self.fs)
+
+        let failedEntries = NIOLockedValueBox<[NIOFilePath]>([])
+        await XCTAssertThrowsErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: strategy,
+                replaceExisting: true,
+                shouldProceedAfterError: { entry, error in
+                    failedEntries.withLockedValue { $0.append(entry.path) }
+                    throw error
+                },
+                shouldCopyItem: { _, _ in true }
+            )
+        }
+        XCTAssertEqual(failedEntries.withLockedValue { $0 }, [sourceNested], "only nested should fail")
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNestedInfo = try await self.fs.info(forFileAt: destinationNested, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationNestedInfo?.type, .directory, "nested should still be a directory")
+
+        let destinationNestedNames = try await self.namesOfItems(inDirectoryAt: destinationNested)
+        XCTAssertEqual(destinationNestedNames, ["file2.txt"], "the link's target should not be merged into nested")
+
+        let destinationFile2Contents = try await String(contentsOf: destinationFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile2Contents, "destination-file-2", "nested/file2.txt should be unchanged")
+
+        let sourceNestedTarget = try await self.fs.destinationOfSymbolicLink(at: sourceNested)
+        XCTAssertEqual(sourceNestedTarget, "../link-target", "nested in the source should be unchanged")
+
+        let linkTargetNames = try await self.namesOfItems(inDirectoryAt: linkTarget)
+        XCTAssertEqual(linkTargetNames, ["file1.txt"], "the link's target should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinkToDirectoryWithFileSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesSymbolicLinkToDirectoryWithFile(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinkToDirectoryWithFileParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesSymbolicLinkToDirectoryWithFile(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinkToDirectoryWithFileParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesSymbolicLinkToDirectoryWithFile(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` replaces a
+    /// symbolic link to a directory in the destination with the source's file, rather than
+    /// writing into the link's target:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── file1.txt                   └── file1.txt
+    ///
+    ///     destination/                    destination/
+    ///     └── file1.txt -> ../outside     └── file1.txt                replaced by a file
+    ///
+    ///     outside/                        outside/                     (unchanged, still empty)
+    private func testCopyDirectoryWithReplaceExistingReplacesSymbolicLinkToDirectoryWithFile(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceFile1 = NIOFilePath(source.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let outside = NIOFilePath(root.underlying.appending("outside"))
+
+        try await self.fs.createDirectory(at: outside, withIntermediateDirectories: false)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationFile1 = NIOFilePath(destination.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await self.fs.createSymbolicLink(at: destinationFile1, withDestination: "../outside")
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["file1.txt"])
+
+        let destinationFile1Info = try await self.fs.info(forFileAt: destinationFile1, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationFile1Info?.type, .regular, "file1.txt should be replaced by a regular file")
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(destinationFile1Contents, "source-file-1", "file1.txt should be replaced by the source's copy")
+
+        let outsideNames = try await self.namesOfItems(inDirectoryAt: outside)
+        XCTAssertEqual(outsideNames, [], "nothing should be copied into the link's target")
+
+        let sourceFile1Contents = try await String(contentsOf: sourceFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(sourceFile1Contents, "source-file-1", "file1.txt in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotMergeExcludedDirectoriesSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotMergeExcludedDirectories(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotMergeExcludedDirectoriesParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotMergeExcludedDirectories(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingDoesNotMergeExcludedDirectoriesParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingDoesNotMergeExcludedDirectories(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` doesn't merge
+    /// subdirectories that `shouldCopyItem` excludes:
+    ///
+    ///     Before                  After
+    ///
+    ///     source/                 source/              (unchanged)
+    ///     └── nested/             └── nested/          excluded by shouldCopyItem
+    ///         ├── file1.txt           ├── file1.txt
+    ///         └── file2.txt           └── file2.txt
+    ///
+    ///     destination/            destination/
+    ///     └── nested/             └── nested/          not merged
+    ///         ├── file1.txt           ├── file1.txt    not replaced
+    ///         └── file3.txt           └── file3.txt    kept
+    private func testCopyDirectoryWithReplaceExistingDoesNotMergeExcludedDirectories(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+        let sourceFile1 = NIOFilePath(sourceNested.underlying.appending("file1.txt"))
+        let sourceFile2 = NIOFilePath(sourceNested.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: sourceNested, withIntermediateDirectories: true)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+        try await "source-file-2".write(toFileAt: sourceFile2, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+        let destinationFile1 = NIOFilePath(destinationNested.underlying.appending("file1.txt"))
+        let destinationFile3 = NIOFilePath(destinationNested.underlying.appending("file3.txt"))
+
+        try await self.fs.createDirectory(at: destinationNested, withIntermediateDirectories: true)
+        try await "destination-file-1".write(toFileAt: destinationFile1, fileSystem: self.fs)
+        try await "destination-file-3".write(toFileAt: destinationFile3, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { source, _ in source.name != "nested" }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested"])
+
+        let destinationNestedNames = try await self.namesOfItems(inDirectoryAt: destinationNested)
+        XCTAssertEqual(
+            destinationNestedNames,
+            ["file1.txt", "file3.txt"],
+            "nested is excluded and shouldn't be merged"
+        )
+
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile1Contents,
+            "destination-file-1",
+            "nested/file1.txt is excluded from the copy and should not be replaced"
+        )
+
+        let destinationFile3Contents = try await String(contentsOf: destinationFile3, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile3Contents,
+            "destination-file-3",
+            "nested/file3.txt is only in the destination and should be kept"
+        )
+
+        let sourceNestedNames = try await self.namesOfItems(inDirectoryAt: sourceNested)
+        XCTAssertEqual(sourceNestedNames, ["file1.txt", "file2.txt"])
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesFileWithSymbolicLinkSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesFileWithSymbolicLink(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesFileWithSymbolicLinkParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesFileWithSymbolicLink(Self.minimalParallel)
+    }
+
+    func testCopyDirectoryWithReplaceExistingReplacesFileWithSymbolicLinkParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingReplacesFileWithSymbolicLink(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` replaces a
+    /// regular file in the destination with the source's symbolic link:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── link -> source-target       └── link -> source-target
+    ///
+    ///     destination/                    destination/
+    ///     └── link                        └── link -> source-target    replaced by a link
+    private func testCopyDirectoryWithReplaceExistingReplacesFileWithSymbolicLink(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceLink = NIOFilePath(source.underlying.appending("link"))
+
+        try await self.fs.createDirectory(at: source, withIntermediateDirectories: false)
+        try await self.fs.createSymbolicLink(at: sourceLink, withDestination: "source-target")
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationLink = NIOFilePath(destination.underlying.appending("link"))
+
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await "destination-link".write(toFileAt: destinationLink, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["link"])
+
+        let destinationLinkInfo = try await self.fs.info(forFileAt: destinationLink, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationLinkInfo?.type, .symlink, "link should be replaced by a symbolic link")
+
+        let destinationLinkTarget = try await self.fs.destinationOfSymbolicLink(at: destinationLink)
+        XCTAssertEqual(destinationLinkTarget, "source-target", "link should be replaced by the source's link")
+
+        let sourceLinkTarget = try await self.fs.destinationOfSymbolicLink(at: sourceLink)
+        XCTAssertEqual(sourceLinkTarget, "source-target", "link in the source should be unchanged")
+    }
+
+    func testCopyDirectoryWithReplaceExistingCreatesDirectoriesInsideMergedDirectoriesSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCreatesDirectoriesInsideMergedDirectories(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingCreatesDirectoriesInsideMergedDirectoriesParallelMinimal() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCreatesDirectoriesInsideMergedDirectories(
+            Self.minimalParallel
+        )
+    }
+
+    func testCopyDirectoryWithReplaceExistingCreatesDirectoriesInsideMergedDirectoriesParallelDefault() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingCreatesDirectoriesInsideMergedDirectories(.platformDefault)
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` creates
+    /// subdirectories that are only in the source inside subdirectories that are merged:
+    ///
+    ///     Before                          After
+    ///
+    ///     source/                         source/                      (unchanged)
+    ///     └── a/                          └── a/
+    ///         └── b/                          └── b/
+    ///             └── c/                          └── c/
+    ///                 └── file1.txt                   └── file1.txt
+    ///
+    ///     destination/                    destination/
+    ///     └── a/                          └── a/                       merged
+    ///         └── file2.txt                   ├── b/                   added
+    ///                                         │   └── c/               added
+    ///                                         │       └── file1.txt    added
+    ///                                         └── file2.txt            kept
+    private func testCopyDirectoryWithReplaceExistingCreatesDirectoriesInsideMergedDirectories(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceC = NIOFilePath(source.underlying.appending("a/b/c"))
+        let sourceFile1 = NIOFilePath(sourceC.underlying.appending("file1.txt"))
+
+        try await self.fs.createDirectory(at: sourceC, withIntermediateDirectories: true)
+        try await "source-file-1".write(toFileAt: sourceFile1, fileSystem: self.fs)
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationA = NIOFilePath(destination.underlying.appending("a"))
+        let destinationFile2 = NIOFilePath(destinationA.underlying.appending("file2.txt"))
+
+        try await self.fs.createDirectory(at: destinationA, withIntermediateDirectories: true)
+        try await "destination-file-2".write(toFileAt: destinationFile2, fileSystem: self.fs)
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["a"])
+
+        let destinationANames = try await self.namesOfItems(inDirectoryAt: destinationA)
+        XCTAssertEqual(destinationANames, ["b", "file2.txt"])
+
+        let destinationB = NIOFilePath(destinationA.underlying.appending("b"))
+        let destinationBNames = try await self.namesOfItems(inDirectoryAt: destinationB)
+        XCTAssertEqual(destinationBNames, ["c"])
+
+        let destinationC = NIOFilePath(destinationB.underlying.appending("c"))
+        let destinationCNames = try await self.namesOfItems(inDirectoryAt: destinationC)
+        XCTAssertEqual(destinationCNames, ["file1.txt"])
+
+        let destinationFile1 = NIOFilePath(destinationC.underlying.appending("file1.txt"))
+        let destinationFile1Contents = try await String(contentsOf: destinationFile1, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile1Contents,
+            "source-file-1",
+            "a/b/c/file1.txt is only in the source and should be added"
+        )
+
+        let destinationFile2Contents = try await String(contentsOf: destinationFile2, maximumSizeAllowed: .bytes(1024))
+        XCTAssertEqual(
+            destinationFile2Contents,
+            "destination-file-2",
+            "a/file2.txt is only in the destination and should be kept"
+        )
+
+        let sourceCNames = try await self.namesOfItems(inDirectoryAt: sourceC)
+        XCTAssertEqual(sourceCNames, ["file1.txt"])
+    }
+
+    func testCopyDirectoryWithReplaceExistingGivesSourcePermissionsOnlyToCreatedDirectoriesSequential() async throws {
+        try await self.testCopyDirectoryWithReplaceExistingGivesSourcePermissionsOnlyToCreatedDirectories(.sequential)
+    }
+
+    func testCopyDirectoryWithReplaceExistingGivesSourcePermissionsOnlyToCreatedDirectoriesParallelMinimal()
+        async throws
+    {
+        try await self.testCopyDirectoryWithReplaceExistingGivesSourcePermissionsOnlyToCreatedDirectories(
+            Self.minimalParallel
+        )
+    }
+
+    func testCopyDirectoryWithReplaceExistingGivesSourcePermissionsOnlyToCreatedDirectoriesParallelDefault()
+        async throws
+    {
+        try await self.testCopyDirectoryWithReplaceExistingGivesSourcePermissionsOnlyToCreatedDirectories(
+            .platformDefault
+        )
+    }
+
+    /// Copying a directory onto an existing directory with `replaceExisting: true` keeps the
+    /// permissions of subdirectories that already exist, and gives subdirectories it creates the
+    /// source's permissions:
+    ///
+    ///     Before                       After
+    ///
+    ///     source/       rwxr-x---      source/       rwxr-x---    (unchanged)
+    ///     ├── nested/   rwxr-x---      ├── nested/   rwxr-x---
+    ///     └── new/      rwxr-x---      └── new/      rwxr-x---
+    ///
+    ///     destination/  rwx------      destination/  rwx------    kept
+    ///     └── nested/   rwx------      ├── nested/   rwx------    kept
+    ///                                  └── new/      rwxr-x---    created
+    private func testCopyDirectoryWithReplaceExistingGivesSourcePermissionsOnlyToCreatedDirectories(
+        _ strategy: CopyStrategy
+    ) async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+        let sourcePermissions: FilePermissions = [.ownerReadWriteExecute, .groupReadExecute]
+
+        let source = NIOFilePath(root.underlying.appending("source"))
+        let sourceNested = NIOFilePath(source.underlying.appending("nested"))
+        let sourceNew = NIOFilePath(source.underlying.appending("new"))
+
+        for path in [source, sourceNested, sourceNew] {
+            try await self.fs.createDirectory(
+                at: path,
+                withIntermediateDirectories: false,
+                permissions: sourcePermissions
+            )
+        }
+
+        let destination = NIOFilePath(root.underlying.appending("destination"))
+        let destinationNested = NIOFilePath(destination.underlying.appending("nested"))
+
+        for path in [destination, destinationNested] {
+            try await self.fs.createDirectory(
+                at: path,
+                withIntermediateDirectories: false,
+                permissions: .ownerReadWriteExecute
+            )
+        }
+
+        try await self.fs.copyItem(
+            at: source,
+            to: destination,
+            strategy: strategy,
+            replaceExisting: true,
+            shouldProceedAfterError: { _, error in throw error },
+            shouldCopyItem: { _, _ in true }
+        )
+
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, ["nested", "new"])
+
+        let destinationInfo = try await self.fs.info(forFileAt: destination)
+        XCTAssertEqual(
+            destinationInfo?.permissions,
+            .ownerReadWriteExecute,
+            "the existing destination should keep its permissions"
+        )
+
+        let destinationNestedInfo = try await self.fs.info(forFileAt: destinationNested)
+        XCTAssertEqual(
+            destinationNestedInfo?.permissions,
+            .ownerReadWriteExecute,
+            "the existing nested directory should keep its permissions"
+        )
+
+        let destinationNew = NIOFilePath(destination.underlying.appending("new"))
+        let destinationNewInfo = try await self.fs.info(forFileAt: destinationNew)
+        XCTAssertEqual(
+            destinationNewInfo?.permissions,
+            sourcePermissions,
+            "the created new directory should get the source's permissions"
+        )
     }
 }
 

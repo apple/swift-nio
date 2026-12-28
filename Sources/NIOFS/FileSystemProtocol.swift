@@ -187,7 +187,11 @@ public protocol FileSystemProtocol: Sendable {
     ///   - sourcePath: The path to the item to copy.
     ///   - destinationPath: The path at which to place the copy.
     ///   - copyStrategy: How to deal with concurrent aspects of the copy, only relevant to directories.
-    ///   - replaceExisting: If `true`, atomically replace any existing file at `destinationPath`.
+    ///   - replaceExisting: If `true`, atomically replace any existing file or symbolic link at
+    ///       `destinationPath`. If `sourcePath` is a directory, its contents are merged into any
+    ///       existing directory at `destinationPath`: existing files and symbolic links are
+    ///       replaced, and other existing items are left untouched. Merging a directory isn't
+    ///       atomic.
     ///   - shouldProceedAfterError: A closure which is executed to determine whether to continue
     ///       copying files if an error is encountered during the operation. See Errors section for full details.
     ///   - shouldCopyItem: A closure which is executed before each copy to determine whether each
