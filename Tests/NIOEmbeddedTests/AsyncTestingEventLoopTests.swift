@@ -581,6 +581,38 @@ final class NIOAsyncTestingEventLoopTests: XCTestCase {
         XCTAssertEqual(tasksRun.load(ordering: .relaxed), 1)
     }
 
+    func testOverdueTasksDoNotMoveTimeBackwards() async {
+        let eventLoop = NIOAsyncTestingEventLoop()
+        await eventLoop.advanceTime(to: .uptimeNanoseconds(10))
+
+        let callbackRan = ManagedAtomic(false)
+        eventLoop.scheduleTask(deadline: .uptimeNanoseconds(3)) {
+            XCTAssertEqual(eventLoop.now, .uptimeNanoseconds(10))
+            eventLoop.scheduleTask(in: .nanoseconds(2)) {
+                XCTAssertEqual(eventLoop.now, .uptimeNanoseconds(12))
+                callbackRan.store(true, ordering: .relaxed)
+            }
+        }
+
+        await eventLoop.run()
+        XCTAssertFalse(callbackRan.load(ordering: .relaxed))
+        await eventLoop.advanceTime(by: .nanoseconds(2))
+        XCTAssertTrue(callbackRan.load(ordering: .relaxed))
+    }
+
+    func testDrainingOverdueTasksDoesNotMoveTimeBackwards() async throws {
+        let eventLoop = NIOAsyncTestingEventLoop()
+        await eventLoop.advanceTime(to: .uptimeNanoseconds(10))
+
+        try await eventLoop.executeInContext {
+            eventLoop.scheduleTask(deadline: .uptimeNanoseconds(3)) {
+                XCTAssertEqual(eventLoop.now, .uptimeNanoseconds(10))
+            }
+            eventLoop.drainScheduledTasksByRunningAllCurrentlyScheduledTasks()
+        }
+        XCTAssertEqual(eventLoop.now, .uptimeNanoseconds(10))
+    }
+
     func testExecuteInOrder() async throws {
         let eventLoop = NIOAsyncTestingEventLoop()
         let counter = ManagedAtomic(0)
