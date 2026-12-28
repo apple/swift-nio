@@ -2488,6 +2488,47 @@ extension FileSystemTests {
         }
     }
 
+    func testCopyFileReplacingEmptyDirectoryFails() async throws {
+        let sourceContent: [UInt8] = [1, 2, 3]
+        let source = try await self.fs.temporaryFilePath()
+        _ = try await self.fs.withFileHandle(
+            forWritingAt: source,
+            options: .newFile(replaceExisting: false)
+        ) { handle in
+            try await handle.write(contentsOf: sourceContent, toAbsoluteOffset: 0)
+        }
+
+        // the destination is an empty directory
+        let destination = try await self.fs.temporaryFilePath()
+        try await self.fs.createDirectory(at: destination, withIntermediateDirectories: false)
+
+        // should fail: a directory can't be replaced with a file, even an empty one
+        await XCTAssertThrowsFileSystemErrorAsync {
+            try await self.fs.copyItem(
+                at: source,
+                to: destination,
+                strategy: .platformDefault,
+                replaceExisting: true,
+                shouldProceedAfterError: { _, error in throw error },
+                shouldCopyItem: { _, _ in true }
+            )
+        } onError: { error in
+            XCTAssertEqual((error.cause as? FileSystemError.SystemCallError)?.errno, .isDirectory)
+        }
+
+        // verify the destination is still an empty directory
+        let destinationInfo = try await self.fs.info(forFileAt: destination, infoAboutSymbolicLink: true)
+        XCTAssertEqual(destinationInfo?.type, .directory)
+        let destinationNames = try await self.namesOfItems(inDirectoryAt: destination)
+        XCTAssertEqual(destinationNames, [])
+
+        // verify the source is unchanged
+        try await self.fs.withFileHandle(forReadingAt: source) { handle in
+            let contents = try await handle.readToEnd(maximumSizeAllowed: .bytes(1024))
+            XCTAssertEqual(Array(buffer: contents), sourceContent)
+        }
+    }
+
     func testCopyFileReplacingExistingSymlinkSucceeds() async throws {
         let sourceContent: [UInt8] = [10, 20, 30]
         let source = try await self.fs.temporaryFilePath()

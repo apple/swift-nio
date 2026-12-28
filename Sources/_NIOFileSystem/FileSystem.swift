@@ -1343,6 +1343,21 @@ extension FileSystem {
         //    COPYFILE_STAT | COPYFILE_ACL | COPYFILE_XATTR | COPYFILE_DATA
         var flags = copyfile_flags_t(COPYFILE_CLONE) | copyfile_flags_t(COPYFILE_ALL)
         if replaceExisting {
+            // When merging two directories (copying the source directory onto an existing
+            // destination directory), a file in the source may have the same name as a directory in
+            // the destination. On Darwin, COPYFILE_UNLINK would delete that directory if it's empty
+            // and put the file in its place. Fail instead, so a file never replaces a directory.
+            let existing = self._info(forFileAt: destinationPath, infoAboutSymbolicLink: true)
+            if case let .success(info?) = existing, info.type == .directory {
+                return .failure(
+                    FileSystemError.copyfile(
+                        errno: .isDirectory,
+                        from: sourcePath,
+                        to: destinationPath,
+                        location: .here()
+                    )
+                )
+            }
             flags |= copyfile_flags_t(COPYFILE_UNLINK)
         }
         return Libc.copyfile(
