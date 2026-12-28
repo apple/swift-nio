@@ -33,6 +33,7 @@ add_library(NIOCore
   "ByteBuffer-lengthPrefix.swift"
   "ByteBuffer-multi-int.swift"
   "ByteBuffer-quicBinaryEncodingStrategy.swift"
+  "ByteBuffer-value.swift"
   "ByteBuffer-views.swift"
   "Channel.swift"
   "ChannelHandler.swift"
