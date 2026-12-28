@@ -1092,6 +1092,18 @@ struct MetricsDelegateState {
     var lastTickEndime: NIODeadline
 }
 
+extension SelectableEventLoop: _EventLoopDiagnosticProvider {
+    private var diagnosticName: String {
+        // A thread taken over by the group has no NIO-assigned name.
+        self.thread.desiredName ?? "group \(self._uniqueID.groupID), loop \(self._uniqueID.loopID)"
+    }
+
+    internal var wrongEventLoopMessage: String {
+        let actual = MultiThreadedEventLoopGroup.currentSelectableEventLoop?.diagnosticName ?? "no POSIX EventLoop"
+        return "Not on the expected EventLoop (expected \(self.diagnosticName), actual \(actual))"
+    }
+}
+
 extension SelectableEventLoop: CustomStringConvertible, CustomDebugStringConvertible {
     @usableFromInline
     var description: String {
