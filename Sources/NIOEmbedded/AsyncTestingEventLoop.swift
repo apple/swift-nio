@@ -288,9 +288,7 @@ public final class NIOAsyncTestingEventLoop: EventLoop, @unchecked Sendable {
                 self.scheduledTasks.pop()
             }
 
-            // Set the time correctly before we call into user code, then
-            // call in for all tasks.
-            self._now.store(nextTask.readyTime.uptimeNanoseconds, ordering: .relaxed)
+            self.advanceClock(to: nextTask.readyTime)
 
             for task in tasks {
                 task.task()
@@ -299,8 +297,14 @@ public final class NIOAsyncTestingEventLoop: EventLoop, @unchecked Sendable {
             tasks.removeAll(keepingCapacity: true)
         }
 
-        // Finally ensure we got the time right.
-        self._now.store(newTime.uptimeNanoseconds, ordering: .relaxed)
+        self.advanceClock(to: newTime)
+    }
+
+    // Only the event loop queue writes the clock. An overdue task must not move it backwards.
+    private func advanceClock(to deadline: NIODeadline) {
+        if deadline > self.now {
+            self._now.store(deadline.uptimeNanoseconds, ordering: .relaxed)
+        }
     }
 
     internal func _run() {
@@ -341,7 +345,7 @@ public final class NIOAsyncTestingEventLoop: EventLoop, @unchecked Sendable {
     internal func drainScheduledTasksByRunningAllCurrentlyScheduledTasks() {
         var currentlyScheduledTasks = self.scheduledTasks
         while let nextTask = currentlyScheduledTasks.pop() {
-            self._now.store(nextTask.readyTime.uptimeNanoseconds, ordering: .relaxed)
+            self.advanceClock(to: nextTask.readyTime)
             nextTask.task()
         }
         // Just fail all the remaining scheduled tasks. Despite having run all the tasks that were

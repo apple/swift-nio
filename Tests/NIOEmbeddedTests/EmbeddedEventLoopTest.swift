@@ -454,6 +454,39 @@ public final class EmbeddedEventLoopTest: XCTestCase {
         XCTAssertEqual(tasksRun, 1)
     }
 
+    func testOverdueTasksKeepTheirOrderWithoutMovingTimeBackwards() {
+        let eventLoop = EmbeddedEventLoop()
+        eventLoop.advanceTime(to: .uptimeNanoseconds(10))
+
+        var order: [Int] = []
+        eventLoop.scheduleTask(deadline: .uptimeNanoseconds(7)) {
+            order.append(2)
+        }
+        eventLoop.scheduleTask(deadline: .uptimeNanoseconds(3)) {
+            XCTAssertEqual(eventLoop.now, .uptimeNanoseconds(10))
+            order.append(1)
+            eventLoop.scheduleTask(in: .nanoseconds(2)) {
+                XCTAssertEqual(eventLoop.now, .uptimeNanoseconds(12))
+                order.append(3)
+            }
+        }
+
+        eventLoop.run()
+        XCTAssertEqual(order, [1, 2])
+        eventLoop.advanceTime(by: .nanoseconds(2))
+        XCTAssertEqual(order, [1, 2, 3])
+    }
+
+    func testNestedAdvanceTimeDoesNotMoveTimeBackwards() {
+        let eventLoop = EmbeddedEventLoop()
+        eventLoop.scheduleTask(in: .nanoseconds(1)) {
+            eventLoop.advanceTime(to: .uptimeNanoseconds(10))
+        }
+
+        eventLoop.advanceTime(to: .uptimeNanoseconds(5))
+        XCTAssertEqual(eventLoop.now, .uptimeNanoseconds(10))
+    }
+
     func testExecuteInOrder() {
         let eventLoop = EmbeddedEventLoop()
         var counter = 0

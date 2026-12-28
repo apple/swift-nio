@@ -292,17 +292,16 @@ public final class EmbeddedEventLoop: EventLoop, CustomStringConvertible {
                 self.scheduledTasks.pop()
             }
 
-            // Set the time correctly before we call into user code, then
-            // call in for all tasks.
-            self._now = nextTask.readyTime
+            // An overdue task keeps its place in the queue but runs at the current time.
+            self._now = max(self._now, nextTask.readyTime)
 
             for task in tasks {
                 task.task()
             }
         }
 
-        // Finally ensure we got the time right.
-        self._now = newTime
+        // A task may have advanced the clock past the requested deadline.
+        self._now = max(self._now, newTime)
     }
 
     internal func cancelRemainingScheduledTasks() {
