@@ -105,6 +105,30 @@ class ByteBufferCustomAllocatorTest: XCTestCase {
         )
     }
 
+    func testGrowingSharedSliceDoesNotReallocate() {
+        var parent = Self.makeTrackedAllocator().buffer(capacity: 128)
+        parent.writeRepeatingByte(1, count: 128)
+
+        func check(_ append: (inout ByteBuffer) -> Void, line: UInt = #line) {
+            var slice = parent.getSlice(at: 32, length: 64)!
+            testTracker.reset()
+            append(&slice)
+
+            XCTAssertEqual(testTracker.mallocCalls, [128], line: line)
+            XCTAssertTrue(testTracker.reallocCalls.isEmpty, line: line)
+            XCTAssertEqual(slice.writerIndex, 66, line: line)
+            XCTAssertEqual(slice.getBytes(at: 62, length: 4), [1, 1, 2, 3], line: line)
+            XCTAssertEqual(parent.getBytes(at: 96, length: 2), [1, 1], line: line)
+        }
+
+        let suffix = ByteBuffer(bytes: [2, 3])
+        check { $0.writeImmutableBuffer(suffix) }
+        check { $0.writeBytes(UInt8(2)...3) }
+        if #available(macOS 10.14.4, iOS 12.2, watchOS 5.2, tvOS 12.2, visionOS 1.0, *) {
+            check { $0.writeBytes(suffix.readableBytesSpan) }
+        }
+    }
+
     func testCustomAllocatorReceivesCorrectReallocSizes() {
         let allocator = Self.makeTrackedAllocator()
 

@@ -579,8 +579,9 @@ public struct ByteBuffer {
         let bytesCount = bytes.count
         let newEndIndex: _Index = index + _toIndex(bytesCount)
         if !isKnownUniquelyReferenced(&self._storage) {
-            let extraCapacity = newEndIndex > self._slice.upperBound ? newEndIndex - self._slice.upperBound : 0
-            self._copyStorageAndRebase(extraCapacity: extraCapacity)
+            let requiredCapacity = max(_toCapacity(self._slice.count), newEndIndex)
+            let maximumRebaseCapacity = _Capacity.max - self._slice.lowerBound
+            self._copyStorageAndRebase(capacity: min(requiredCapacity, maximumRebaseCapacity))
         }
         self._ensureAvailableCapacity(_Capacity(bytesCount), at: index)
         self._setBytesAssumingUniqueBufferAccess(bytes, at: index)
@@ -601,8 +602,9 @@ public struct ByteBuffer {
         let bytesCount = bytes.byteCount
         let newEndIndex: _Index = index + _toIndex(bytesCount)
         if !isKnownUniquelyReferenced(&self._storage) {
-            let extraCapacity = newEndIndex > self._slice.upperBound ? newEndIndex - self._slice.upperBound : 0
-            self._copyStorageAndRebase(extraCapacity: extraCapacity)
+            let requiredCapacity = max(_toCapacity(self._slice.count), newEndIndex)
+            let maximumRebaseCapacity = _Capacity.max - self._slice.lowerBound
+            self._copyStorageAndRebase(capacity: min(requiredCapacity, maximumRebaseCapacity))
         }
         self._ensureAvailableCapacity(_Capacity(bytesCount), at: index)
         self._setBytesAssumingUniqueBufferAccess(bytes, at: index)
@@ -636,8 +638,9 @@ public struct ByteBuffer {
         let underestimatedByteCount = bytes.underestimatedCount
         let newPastEndIndex: _Index = index + _toIndex(underestimatedByteCount)
         if !isKnownUniquelyReferenced(&self._storage) {
-            let extraCapacity = newPastEndIndex > self._slice.upperBound ? newPastEndIndex - self._slice.upperBound : 0
-            self._copyStorageAndRebase(extraCapacity: extraCapacity)
+            let requiredCapacity = max(_toCapacity(self._slice.count), newPastEndIndex)
+            let maximumRebaseCapacity = _Capacity.max - self._slice.lowerBound
+            self._copyStorageAndRebase(capacity: min(requiredCapacity, maximumRebaseCapacity))
         }
 
         var base = ensureCapacityAndReturnStorageBase(capacity: underestimatedByteCount)
