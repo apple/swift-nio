@@ -21,7 +21,9 @@ import Testing
 
 @Suite
 struct LoopBoundCrashTests {
-    private static let regex = "NIOCore/NIOLoopBound.swift:[0-9]+: Precondition failed: Not on the expected EventLoop"
+    private static let regex =
+        #"NIOCore/NIOLoopBound\.swift:[0-9]+: Precondition failed: Not on the expected EventLoop "#
+        + #"\(expected NIO-ELT-\d+-#1, actual no POSIX EventLoop\)"#
 
     @Test
     func initChecksEventLoop() async {

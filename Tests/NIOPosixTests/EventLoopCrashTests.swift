@@ -71,7 +71,28 @@ struct EventLoopCrashTests {
             let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
             group.next().preconditionInEventLoop(file: "DUMMY", line: 42)
         }
-        expectCrashOutput(result, matches: "Precondition failed")
+        expectCrashOutput(
+            result,
+            matches: #"DUMMY:42: Precondition failed: Not on the expected EventLoop "#
+                + #"\(expected NIO-ELT-\d+-#1, actual no POSIX EventLoop\)"#
+        )
+    }
+
+    @Test
+    func preconditionInEventLoopFromAnotherLoop() async {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
+            let expected = group.next()
+            try? await group.next().submit {
+                expected.preconditionInEventLoop(file: "DUMMY", line: 42)
+            }.get()
+            try? await group.shutdownGracefully()
+        }
+        expectCrashOutput(
+            result,
+            matches: #"DUMMY:42: Precondition failed: Not on the expected EventLoop "#
+                + #"\(expected NIO-ELT-(\d+)-#1, actual NIO-ELT-\1-#2\)"#
+        )
     }
 
     // `assertNotInEventLoop` is a `debugOnly` check that doesn't trap at all in

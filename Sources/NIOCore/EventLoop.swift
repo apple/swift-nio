@@ -504,6 +504,10 @@ public protocol EventLoop: EventLoopGroup {
     ) throws -> NIOScheduledCallback
 }
 
+package protocol _EventLoopDiagnosticProvider: AnyObject {
+    var wrongEventLoopMessage: String { get }
+}
+
 extension EventLoop {
     /// Default implementation of `now`: Returns `NIODeadline.now()`.
     public var now: NIODeadline { .now() }
@@ -1448,10 +1452,15 @@ extension EventLoop {
         }
     }
 
+    @usableFromInline
+    internal var _eventLoopPreconditionMessage: String {
+        (self as? any _EventLoopDiagnosticProvider)?.wrongEventLoopMessage ?? "Not on the expected EventLoop"
+    }
+
     /// Checks the necessary condition of currently running on the called `EventLoop` for making forward progress.
     @inlinable
     public func preconditionInEventLoop(file: StaticString = #fileID, line: UInt = #line) {
-        precondition(self.inEventLoop, "Not on the expected EventLoop", file: file, line: line)
+        precondition(self.inEventLoop, self._eventLoopPreconditionMessage, file: file, line: line)
     }
 
     /// Checks the necessary condition of currently _not_ running on the called `EventLoop` for making forward progress.

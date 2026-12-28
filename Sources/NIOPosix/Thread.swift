@@ -53,7 +53,7 @@ final class NIOThread: Sendable {
     internal typealias ThreadBoxValue = (body: (NIOThread) -> Void, name: String?)
     internal typealias ThreadBox = Box<ThreadBoxValue>
 
-    private let desiredName: String?
+    internal let desiredName: String?
 
     /// The thread handle used by this instance.
     private let handle: NIOLockedValueBox<ThreadOpsSystem.ThreadHandle?>
