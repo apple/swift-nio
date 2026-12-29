@@ -36,10 +36,7 @@ extension ByteBuffer {
         }
 
         return self.withUnsafeReadableBytes { ptr in
-            // this is not technically correct because we shouldn't just bind
-            // the memory to `UInt8` but it's not a real issue either and we
-            // need to work around https://bugs.swift.org/browse/SR-9604
-            [UInt8](UnsafeRawBufferPointer(rebasing: ptr[range]).bindMemory(to: UInt8.self))
+            UnsafeRawBufferPointer(rebasing: ptr[range]).withMemoryRebound(to: UInt8.self, Array.init)
         }
     }
 
