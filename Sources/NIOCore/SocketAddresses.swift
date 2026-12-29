@@ -269,14 +269,11 @@ public enum SocketAddress: CustomStringConvertible, Sendable {
         case .v6:
             return nil
         case .unixDomainSocket(let addr):
-            // This is a static assert that exists just to verify the safety of the assumption below.
-            assert(Swift.type(of: addr.address.sun_path.0) == CChar.self)
-            let pathname: String = withUnsafePointer(to: addr.address.sun_path) { ptr in
-                // Homogeneous tuples are always implicitly also bound to their element type, so this assumption below is safe.
-                let charPtr = UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self)
-                return String(cString: charPtr)
+            // sun_path is not NUL-terminated if the bound path fills it, so the read has to be
+            // bounded by the size of the field and not just by the first NUL.
+            return withUnsafeBytes(of: addr.address.sun_path) { ptr in
+                String(decoding: ptr.prefix(while: { $0 != 0 }), as: UTF8.self)
             }
-            return pathname
         }
         #endif
     }

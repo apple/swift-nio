@@ -487,6 +487,63 @@ class SocketAddressTest: XCTestCase {
         XCTAssertEqual(first.hashValue, second.hashValue)
     }
 
+    func testUnixSocketAddressPathnameWithoutNULTerminator() throws {
+        // The kernel doesn't NUL-terminate sun_path when the peer bound to a path that fills it.
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(NIOBSDSocket.AddressFamily.unix.rawValue)
+
+        // Fill sun_path exactly, with varied bytes and a multi-byte UTF-8 suffix, and no NUL.
+        let pathSize = MemoryLayout.size(ofValue: addr.sun_path)
+        let suffix = Array("/wörld-日本.sock".utf8)
+        let pathBytes: [UInt8] = (0..<(pathSize - suffix.count)).map { UInt8(ascii: "a") + UInt8($0 % 26) } + suffix
+        XCTAssertEqual(pathBytes.count, pathSize)
+
+        withUnsafeMutableBytes(of: &addr.sun_path) { pathPtr in
+            pathPtr.copyBytes(from: pathBytes)
+        }
+        let expectedPath = String(decoding: pathBytes, as: UTF8.self)
+
+        let address = SocketAddress(addr)
+        XCTAssertEqual(address.pathname, expectedPath)
+        XCTAssertEqual(address.description, "[UDS]\(expectedPath)")
+    }
+
+    func testUnixSocketAddressPathnameStopsAtNULTerminator() throws {
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(NIOBSDSocket.AddressFamily.unix.rawValue)
+
+        // A NUL-terminated path followed by junk: everything after the NUL must be ignored.
+        let pathSize = MemoryLayout.size(ofValue: addr.sun_path)
+        let path = "/var/tmp/wörld-日本.sock"
+        let junk: [UInt8] = (0..<(pathSize - path.utf8.count - 1)).map { UInt8(ascii: "A") + UInt8($0 % 26) }
+        let pathBytes: [UInt8] = Array(path.utf8) + [0] + junk
+        XCTAssertEqual(pathBytes.count, pathSize)
+
+        withUnsafeMutableBytes(of: &addr.sun_path) { pathPtr in
+            pathPtr.copyBytes(from: pathBytes)
+        }
+
+        let address = SocketAddress(addr)
+        XCTAssertEqual(address.pathname, path)
+        XCTAssertEqual(address.description, "[UDS]\(path)")
+    }
+
+    func testUnixSocketAddressPathnameWithLeadingNUL() throws {
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(NIOBSDSocket.AddressFamily.unix.rawValue)
+
+        // An unbound socket has an empty sun_path; junk after the leading NUL must be ignored.
+        let pathSize = MemoryLayout.size(ofValue: addr.sun_path)
+        let pathBytes: [UInt8] = [0] + (0..<(pathSize - 1)).map { UInt8(ascii: "A") + UInt8($0 % 26) }
+        withUnsafeMutableBytes(of: &addr.sun_path) { pathPtr in
+            pathPtr.copyBytes(from: pathBytes)
+        }
+
+        let address = SocketAddress(addr)
+        XCTAssertEqual(address.pathname, "")
+        XCTAssertEqual(address.description, "[UDS]")
+    }
+
     func testPortAccessor() throws {
         XCTAssertEqual(try SocketAddress(ipAddress: "127.0.0.1", port: 80).port, 80)
         XCTAssertEqual(try SocketAddress(ipAddress: "::1", port: 80).port, 80)
