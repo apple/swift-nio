@@ -39,7 +39,9 @@ extension _EmittingChannelHandler {
 
 ///  `ChannelHandler` which handles inbound I/O events for a `Channel`.
 ///
-/// Please refer to `_ChannelInboundHandler` and `_EmittingChannelHandler` for more details on the provided methods.
+/// In `channelRead(context:data:)`, use `unwrapInboundIn(_:)` to access the
+/// incoming value. To forward a value to the next inbound handler, wrap it
+/// with `wrapInboundOut(_:)` and pass it to `context.fireChannelRead(_:)`.
 public protocol ChannelInboundHandler: _ChannelInboundHandler, _EmittingChannelHandler {
     /// The type of the inbound data which is wrapped in `NIOAny`.
     associatedtype InboundIn
@@ -81,7 +83,10 @@ extension ChannelInboundHandler {
 
 /// `ChannelHandler` which handles outbound I/O events or intercept an outbound I/O operation for a `Channel`.
 ///
-/// Please refer to `_ChannelOutboundHandler` and `_EmittingChannelHandler` for more details on the provided methods.
+/// In `write(context:data:promise:)`, use `unwrapOutboundIn(_:)` to access the
+/// outgoing value. To forward a value to the next outbound handler, wrap it
+/// with `wrapOutboundOut(_:)` and pass it to `context.write(_:promise:)`
+/// with the original promise.
 public protocol ChannelOutboundHandler: _ChannelOutboundHandler, _EmittingChannelHandler {
     /// The type of the outbound data which is wrapped in `NIOAny`.
     associatedtype OutboundIn
