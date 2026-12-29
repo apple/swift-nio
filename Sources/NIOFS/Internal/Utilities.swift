@@ -29,10 +29,20 @@ extension Ref: Sendable {}
 
 extension String {
     init(randomAlphaNumericOfLength length: Int) {
+        var generator = SystemRandomNumberGenerator()
+        self.init(randomAlphaNumericOfLength: length, using: &generator)
+    }
+
+    /* private but */ internal init<Generator>(
+        randomAlphaNumericOfLength length: Int,
+        using generator: inout Generator
+    ) where Generator: RandomNumberGenerator {
         precondition(length > 0)
 
-        let characters = (0..<length).lazy.map {
-            _ in Array.alphaNumericValues.randomElement()!
+        var characters: [UInt8] = []
+        characters.reserveCapacity(length)
+        for _ in 0..<length {
+            characters.append(Array.alphaNumericValues.randomElement(using: &generator)!)
         }
         self = String(decoding: characters, as: UTF8.self)
     }

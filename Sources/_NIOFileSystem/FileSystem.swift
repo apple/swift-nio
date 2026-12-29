@@ -894,7 +894,11 @@ extension FileSystem {
 
             case let .failure(errno):
                 if errno == .fileExists {
-                    if idempotent {
+                    // Intermediate directories are always created idempotently: another task may
+                    // have created an ancestor concurrently. The final component is only created
+                    // idempotently if the caller asked for it; callers which pass
+                    // 'idempotent: false' require that they created it themselves.
+                    if idempotent || !droppedComponents.isEmpty {
                         switch self._info(forFileAt: path, infoAboutSymbolicLink: false) {
                         case let .success(maybeInfo):
                             if let info = maybeInfo, info.type == .directory {
@@ -934,8 +938,10 @@ extension FileSystem {
                 continue
             case let .failure(errno):
                 // Gracefully handle concurrent _createDirectory() calls on file paths with shared
-                // ancestors like /foo/bar/dir1 and /foo/bar/dir2.
-                if errno == .fileExists {
+                // ancestors like /foo/bar/dir1 and /foo/bar/dir2. 'droppedComponents' is empty only
+                // on the final iteration, i.e. when 'path' is the directory the caller asked for,
+                // which must not be reused if the caller passed 'idempotent: false'.
+                if errno == .fileExists, idempotent || !droppedComponents.isEmpty {
                     switch self._info(forFileAt: path, infoAboutSymbolicLink: false) {
                     case let .success(maybeInfo):
                         if let info = maybeInfo, info.type == .directory {
@@ -1879,6 +1885,14 @@ extension FileSystem {
     private func _createTemporaryDirectory(
         template: FilePath
     ) -> Result<FilePath, FileSystemError> {
+        var generator = SystemRandomNumberGenerator()
+        return self._createTemporaryDirectory(template: template, using: &generator)
+    }
+
+    /* private but */ internal func _createTemporaryDirectory<Generator>(
+        template: FilePath,
+        using generator: inout Generator
+    ) -> Result<FilePath, FileSystemError> where Generator: RandomNumberGenerator {
         let prefix: String
         let root: FilePath
         let suffixLength: Int
@@ -1894,7 +1908,7 @@ extension FileSystem {
         }
 
         for _ in 1...16 {
-            let name = prefix + String(randomAlphaNumericOfLength: suffixLength)
+            let name = prefix + String(randomAlphaNumericOfLength: suffixLength, using: &generator)
 
             // Trying to create the directory. Like mkdtemp(3), only the owner may access it.
             let finalPath = root.appending(name)
