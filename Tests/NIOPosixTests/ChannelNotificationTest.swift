@@ -541,11 +541,42 @@ class ChannelNotificationTest: XCTestCase {
             XCTAssertNoThrow(try group.syncShutdownGracefully())
         }
 
-        class OrderVerificationHandler: ChannelInboundHandler {
+        class OrderVerificationHandler: ChannelDuplexHandler {
             typealias InboundIn = ByteBuffer
+            typealias OutboundIn = ByteBuffer
 
-            init() {
-                // nop
+            private let closePromise: EventLoopPromise<Void>
+            private(set) var registeredCount = 0
+            private(set) var unregisteredCount = 0
+
+            init(closePromise: EventLoopPromise<Void>) {
+                self.closePromise = closePromise
+            }
+
+            public func connect(
+                context: ChannelHandlerContext,
+                to address: SocketAddress,
+                promise: EventLoopPromise<Void>?
+            ) {
+                // Attach the close callback before forwarding the connect, so the close always runs inside
+                // the connect promise callback, however `connect(2)` completes.
+                let p = promise ?? context.eventLoop.makePromise()
+                let closePromise = self.closePromise
+                let boundContext = NIOLoopBound(context, eventLoop: context.eventLoop)
+                p.futureResult.whenSuccess {
+                    boundContext.value.close(promise: closePromise)
+                }
+                context.connect(to: address, promise: p)
+            }
+
+            public func channelRegistered(context: ChannelHandlerContext) {
+                self.registeredCount += 1
+                context.fireChannelRegistered()
+            }
+
+            public func channelUnregistered(context: ChannelHandlerContext) {
+                self.unregisteredCount += 1
+                context.fireChannelUnregistered()
             }
 
             public func channelActive(context: ChannelHandlerContext) {
@@ -563,20 +594,30 @@ class ChannelNotificationTest: XCTestCase {
                 .bind(host: "127.0.0.1", port: 0).wait()
         )
 
-        let connectFuture = ClientBootstrap(group: group)
-            .channelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
-                    try channel.pipeline.syncOperations.addHandler(OrderVerificationHandler())
+        let eventLoop = group.next()
+        let serverAddress = serverChannel.localAddress!
+        let closePromise = eventLoop.makePromise(of: Void.self)
+        let handler = NIOLoopBound(sending: OrderVerificationHandler(closePromise: closePromise), eventLoop: eventLoop)
+        let channel = try assertNoThrowWithValue(
+            ClientBootstrap(group: eventLoop)
+                .channelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandler(handler.value)
+                    }
                 }
-            }
-            .connect(to: serverChannel.localAddress!)
+                .connect(to: serverAddress)
+                .wait()
+        )
 
-        // Close immediately in the promise callback. The channel must still become active before it becomes inactive!
-        let closeFuture = connectFuture.flatMap { channel in
-            channel.close()
-        }
-
-        XCTAssertNoThrow(try closeFuture.wait())
+        XCTAssertNoThrow(try closePromise.futureResult.wait())
+        XCTAssertNoThrow(try channel.closeFuture.wait())
+        XCTAssertFalse(channel.isActive)
+        XCTAssertNoThrow(
+            try eventLoop.submit {
+                XCTAssertEqual(handler.value.registeredCount, 1)
+                XCTAssertEqual(handler.value.unregisteredCount, 1)
+            }.wait()
+        )
 
         XCTAssertNoThrow(try serverChannel.close().wait())
     }

@@ -434,7 +434,6 @@ public struct ByteBuffer {
         @inlinable
         static func reallocated(minimumCapacity: _Capacity, allocator: Allocator) -> _Storage {
             let newCapacity = minimumCapacity == 0 ? 0 : minimumCapacity.nextPowerOf2ClampedToMax()
-            // TODO: Use realloc if possible
             return _Storage(
                 bytesNoCopy: _Storage._allocateAndPrepareRawMemory(bytes: newCapacity, allocator: allocator),
                 capacity: newCapacity,
