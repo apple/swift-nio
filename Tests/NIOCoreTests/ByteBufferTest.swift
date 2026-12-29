@@ -2107,6 +2107,15 @@ class ByteBufferTest: XCTestCase {
         XCTAssertEqual(expected, actual)
     }
 
+    func testHexDumpDetailedPrintableASCIIBoundaries() {
+        let buf = ByteBuffer(bytes: [0x1f, 0x20, 0x7e, 0x7f])
+        let expected = """
+            00000000  1f 20 7e 7f                                       |. ~.|
+            00000004
+            """
+        XCTAssertEqual(expected, buf.hexDump(format: .detailed))
+    }
+
     func testHexDumpDetailedWithMaxBytes() {
         let buf = ByteBuffer(string: "Goodbye, world! It was nice knowing you.\n")
         let expected = """
