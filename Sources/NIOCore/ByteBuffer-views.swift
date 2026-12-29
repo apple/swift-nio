@@ -107,7 +107,7 @@ public struct ByteBufferView: RandomAccessCollection, Sendable {
         _ body: (UnsafeBufferPointer<UInt8>) throws(ErrorType) -> R
     ) throws(ErrorType) -> R? {
         try self.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) throws(ErrorType) -> R in
-            try body(bytes.bindMemory(to: UInt8.self))
+            try bytes.withMemoryRebound(to: UInt8.self, body)
         }
     }
 
