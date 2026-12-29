@@ -1968,6 +1968,87 @@ extension FileSystemTests {
         }
     }
 
+    func testCreateTemporaryDirectoryDoesNotReuseExistingDirectory() async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+        let template = root.underlying.appending("XXX")
+
+        // Both calls replay the same seed, so the second generates the name the first just created.
+        // It must retry rather than hand back the existing directory.
+        var generator = PseudoRandomNumberGenerator(seed: 42)
+        let first = try self.fs._createTemporaryDirectory(template: template, using: &generator).get()
+
+        generator = PseudoRandomNumberGenerator(seed: 42)
+        let second = try self.fs._createTemporaryDirectory(template: template, using: &generator).get()
+
+        XCTAssertNotEqual(second, first)
+    }
+
+    func testCreateTemporaryDirectoryDoesNotReuseSymbolicLinkToDirectory() async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+
+        // The generated name depends only on the generator, so run once against a different
+        // directory to learn which name this seed produces first.
+        var generator = PseudoRandomNumberGenerator(seed: 1234)
+        let probe = try self.fs._createTemporaryDirectory(
+            template: root.underlying.appending("probe").appending("XXX"),
+            using: &generator
+        ).get()
+        let plantedName = try XCTUnwrap(probe.lastComponent)
+
+        // Plant that name as a symbolic link to a directory which already exists.
+        let target = root.underlying.appending("target")
+        let victim = root.underlying.appending("victim")
+        for path in [target, victim] {
+            try await self.fs.createDirectory(at: NIOFilePath(path), withIntermediateDirectories: false)
+        }
+        try await self.fs.createSymbolicLink(
+            at: NIOFilePath(victim.appending(plantedName)),
+            withDestination: NIOFilePath(target)
+        )
+
+        generator = PseudoRandomNumberGenerator(seed: 1234)
+        let path = try self.fs._createTemporaryDirectory(
+            template: victim.appending("XXX"),
+            using: &generator
+        ).get()
+
+        XCTAssertNotEqual(path.lastComponent, plantedName)
+        // The path handed back must be a directory in its own right, not a link to one.
+        let info = try await self.fs.info(forFileAt: NIOFilePath(path), infoAboutSymbolicLink: true)
+        XCTAssertEqual(info?.type, .directory)
+        // Nothing was created via the planted link.
+        let namesInTarget = try await self.namesOfItems(inDirectoryAt: NIOFilePath(target))
+        XCTAssertTrue(namesInTarget.isEmpty, "\(namesInTarget)")
+    }
+
+    func testCreateTemporaryDirectoryFailsWhenEveryGeneratedNameIsTaken() async throws {
+        let root = try await self.makeEmptyTemporaryDirectory()
+        let template = root.underlying.appending("XXX")
+
+        // Each call replays the same seed and so generates the same sequence of at most 16 candidate
+        // names. Once they're all taken the call must fail instead of returning a directory it
+        // didn't create.
+        var created = Set<FilePath>()
+        var error: FileSystemError?
+
+        for _ in 0..<17 {
+            var generator = PseudoRandomNumberGenerator(seed: 99)
+            switch self.fs._createTemporaryDirectory(template: template, using: &generator) {
+            case .success(let path):
+                XCTAssertTrue(created.insert(path).inserted, "\(path) was returned more than once")
+            case .failure(let failure):
+                error = failure
+            }
+
+            if error != nil {
+                break
+            }
+        }
+
+        XCTAssertFalse(created.isEmpty)
+        XCTAssertEqual(error?.code, FileSystemError.Code.unknown)
+    }
+
     func testTemporaryDirectoryRespectsEnvironment() async throws {
         if let envTmpDir = getenv("TMPDIR") {
             let envTmpDirString = String(cString: envTmpDir)
@@ -2813,4 +2894,22 @@ extension FileSystemTests {
         return true
     }
     #endif
+}
+
+/// A deterministic `RandomNumberGenerator` (SplitMix64) so tests can replay a sequence of
+/// generated names.
+private struct PseudoRandomNumberGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        self.state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        self.state &+= 0x9E37_79B9_7F4A_7C15
+        var z = self.state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
 }
