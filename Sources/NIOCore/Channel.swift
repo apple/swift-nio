@@ -129,8 +129,16 @@ public protocol Channel: AnyObject, ChannelOutboundInvoker, _NIOPreconcurrencySe
     /// we're talking over a vsock.
     var remoteAddress: SocketAddress? { get }
 
-    /// `Channel`s are hierarchical and might have a parent `Channel`. `Channel` hierarchies are in use for certain
-    /// protocols such as HTTP/2.
+    /// The parent of this channel, or `nil` if it has no parent.
+    ///
+    /// For example, a TCP server creates a child channel for each connection it accepts.
+    /// On each child, `parent` refers to the listening channel. The listening channel's
+    /// pipeline receives the accepted channels, while each child's pipeline handles
+    /// data for that connection. Use `ServerBootstrap.childChannelInitializer(_:)` to
+    /// install per-connection handlers on each child.
+    ///
+    /// A child can also represent a logical stream. For example, multiple HTTP/2 stream
+    /// channels can share a single connection as their parent.
     var parent: Channel? { get }
 
     /// Set `option` to `value` on this `Channel`.
