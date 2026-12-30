@@ -138,6 +138,44 @@ class HTTPDecoderTest: XCTestCase {
         self.loop.run()
     }
 
+    func testInvalidVersionIsReportedOnce() throws {
+        final class ErrorRecorder: ChannelInboundHandler {
+            typealias InboundIn = Any
+
+            var errors: [any Error] = []
+
+            func errorCaught(context: ChannelHandlerContext, error: any Error) {
+                self.errors.append(error)
+            }
+        }
+
+        for version in ["0.9", "2.0"] {
+            let requestErrors = ErrorRecorder()
+            let requestChannel = EmbeddedChannel()
+            try requestChannel.pipeline.syncOperations.addHandler(ByteToMessageHandler(HTTPRequestDecoder()))
+            try requestChannel.pipeline.syncOperations.addHandler(requestErrors)
+            try requestChannel.writeInbound(ByteBuffer(string: "GET / HTTP/\(version)\r\nHost: whatever\r\n\r\n"))
+            XCTAssertTrue(try requestChannel.finish().isClean)
+            XCTAssertEqual(requestErrors.errors.map { $0 as? HTTPParserError }, [.invalidVersion])
+
+            let responseErrors = ErrorRecorder()
+            let responseChannel = EmbeddedChannel()
+            try responseChannel.pipeline.syncOperations.addHandler(HTTPRequestEncoder())
+            try responseChannel.pipeline.syncOperations.addHandler(ByteToMessageHandler(HTTPResponseDecoder()))
+            try responseChannel.pipeline.syncOperations.addHandler(responseErrors)
+            // We need to prime the decoder by seeing a GET request.
+            try responseChannel.writeOutbound(
+                HTTPClientRequestPart.head(HTTPRequestHead(version: .http1_1, method: .GET, uri: "/"))
+            )
+            XCTAssertNotNil(try responseChannel.readOutbound(as: ByteBuffer.self))
+            try responseChannel.writeInbound(
+                ByteBuffer(string: "HTTP/\(version) 200 OK\r\nServer: whatever\r\n\r\n")
+            )
+            XCTAssertTrue(try responseChannel.finish().isClean)
+            XCTAssertEqual(responseErrors.errors.map { $0 as? HTTPParserError }, [.invalidVersion])
+        }
+    }
+
     func testCorrectlyMaintainIndicesWhenDiscardReadBytes() throws {
         class Receiver: ChannelInboundHandler {
             typealias InboundIn = HTTPServerRequestPart
