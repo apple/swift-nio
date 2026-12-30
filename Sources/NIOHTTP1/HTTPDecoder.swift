@@ -732,8 +732,8 @@ public final class HTTPDecoder<In, Out>: ByteToMessageDecoder, HTTPDecoderDelega
         let message: NIOAny?
 
         guard versionMajor == 1 else {
+            // The parser turns this into a thrown `HTTPParserError.invalidVersion`, so don't fire the error here too.
             self.stopParsing = true
-            self.context!.fireErrorCaught(HTTPParserError.invalidVersion)
             return false
         }
 

@@ -61,6 +61,24 @@ class HTTPServerProtocolErrorHandlerTest: XCTestCase {
         )
     }
 
+    func testSendsOneResponseForInvalidVersion() throws {
+        let channel = EmbeddedChannel()
+        XCTAssertNoThrow(try channel.pipeline.syncOperations.configureHTTPServerPipeline(withErrorHandling: true))
+
+        XCTAssertThrowsError(
+            try channel.writeInbound(ByteBuffer(string: "GET / HTTP/2.0\r\nHost: whatever\r\n\r\n"))
+        ) { error in
+            XCTAssertEqual(.invalidVersion, error as? HTTPParserError)
+        }
+
+        var written = try channel.readAllOutboundBuffers()
+        XCTAssertEqual(
+            written.readString(length: written.readableBytes),
+            "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        )
+        XCTAssertTrue(try channel.finish().isClean)
+    }
+
     func testIgnoresNonParserErrors() throws {
         enum DummyError: Error {
             case error
