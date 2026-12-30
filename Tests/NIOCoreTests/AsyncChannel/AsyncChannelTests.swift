@@ -215,7 +215,7 @@ final class AsyncChannelTests: XCTestCase {
 
         let lock = NIOLockedValueBox(false)
 
-        await withThrowingTaskGroup(of: Void.self) { group in
+        try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 try await wrapped.executeThenClose { _, outbound in
                     try await outbound.write("hello")
@@ -235,6 +235,8 @@ final class AsyncChannelTests: XCTestCase {
                     channel.pipeline.fireChannelWritabilityChanged()
                 }
             }
+
+            try await group.waitForAll()
         }
     }
 
