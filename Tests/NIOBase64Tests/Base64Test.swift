@@ -85,4 +85,38 @@ class Base64Test: XCTestCase {
         }
     }
 
+    func testBase64DecodeRejectsPaddingBeforeFinalGroup() {
+        // Padding terminates the encoding: independently padded segments
+        // concatenated together are not a single valid encoding.
+        for encoded in ["QQ==QQ==", "QUJDRA==QUJD", "QQ==QUJD", "QUE=QUJD"] {
+            XCTAssertThrowsError(try encoded._base64Decoded(), encoded) { error in
+                XCTAssertEqual(error as? Base64Error, .invalidCharacter)
+            }
+        }
+    }
+
+    func testBase64DecodeRejectsNonZeroDiscardedBits() {
+        // "QQ==" and "QUE=" are the canonical encodings of "A" and "AA";
+        // variants that set the bits discarded by padding must not alias them.
+        for encoded in ["QR==", "QZ==", "QU==", "QUF=", "QUG=", "QUH="] {
+            XCTAssertThrowsError(try encoded._base64Decoded(), encoded) { error in
+                XCTAssertEqual(error as? Base64Error, .invalidCharacter)
+            }
+        }
+        XCTAssertEqual(try! "QQ=="._base64Decoded(), [UInt8(ascii: "A")])
+        XCTAssertEqual(try! "QUE="._base64Decoded(), [UInt8(ascii: "A"), UInt8(ascii: "A")])
+        // Canonical padding in the final group of a multi-group encoding
+        // must still decode.
+        XCTAssertEqual(try! "QUJDRA=="._base64Decoded(), Array("ABCD".utf8))
+        XCTAssertEqual(try! "QUJDREU="._base64Decoded(), Array("ABCDE".utf8))
+        XCTAssertEqual(try! "QUJD"._base64Decoded(), Array("ABC".utf8))
+    }
+
+    func testBase64DecodeRejectsMisplacedPadding() {
+        for encoded in ["=QUJ", "Q===", "QU=J", "QQ=Q"] {
+            XCTAssertThrowsError(try encoded._base64Decoded(), encoded) { error in
+                XCTAssertEqual(error as? Base64Error, .invalidCharacter)
+            }
+        }
+    }
 }

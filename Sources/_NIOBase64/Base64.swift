@@ -87,16 +87,17 @@ internal enum Base64: Sendable {
 
     @inlinable
     static func decode(string: String) throws -> [UInt8] {
-        guard string.count % 4 == 0 else {
+        let bytes = string.utf8.map { $0 }
+        guard bytes.count % 4 == 0 else {
             throw Base64Error.invalidLength
         }
 
-        let bytes = string.utf8.map { $0 }
         var decoded = [UInt8]()
 
         // Go over the encoded string in groups of 4 characters,
         // and build groups of 3 bytes from them.
         for i in stride(from: 0, to: bytes.count, by: 4) {
+            let isLastGroup = i + 4 == bytes.count
             guard let byte0Index = Base64.encodingTable.firstIndex(of: bytes[i]),
                 let byte1Index = Base64.encodingTable.firstIndex(of: bytes[i + 1])
             else {
@@ -106,26 +107,39 @@ internal enum Base64: Sendable {
             let byte0 = (UInt8(byte0Index) << 2 | UInt8(byte1Index) >> 4)
             decoded.append(byte0)
 
-            // Check if the 3rd char is not a padding character, and decode the 2nd byte
-            if bytes[i + 2] != Base64.encodePaddingCharacter {
-                guard let byte2Index = Base64.encodingTable.firstIndex(of: bytes[i + 2]) else {
-                    throw Base64Error.invalidCharacter
-                }
-
-                let second = (UInt8(byte1Index) << 4 | UInt8(byte2Index) >> 2)
-                decoded.append(second)
-            }
-
-            // Check if the 4th character is not a padding, and decode the 3rd byte
-            if bytes[i + 3] != Base64.encodePaddingCharacter {
-                guard let byte3Index = Base64.encodingTable.firstIndex(of: bytes[i + 3]),
-                    let byte2Index = Base64.encodingTable.firstIndex(of: bytes[i + 2])
+            if bytes[i + 2] == Base64.encodePaddingCharacter {
+                // Two padding characters are only valid as the very end of
+                // the input, and the bits they discard must be zero.
+                guard isLastGroup,
+                    bytes[i + 3] == Base64.encodePaddingCharacter,
+                    byte1Index & 0x0F == 0
                 else {
                     throw Base64Error.invalidCharacter
                 }
-                let third = (UInt8(byte2Index) << 6 | UInt8(byte3Index))
-                decoded.append(third)
+                continue
             }
+
+            guard let byte2Index = Base64.encodingTable.firstIndex(of: bytes[i + 2]) else {
+                throw Base64Error.invalidCharacter
+            }
+
+            let second = (UInt8(byte1Index) << 4 | UInt8(byte2Index) >> 2)
+            decoded.append(second)
+
+            if bytes[i + 3] == Base64.encodePaddingCharacter {
+                // One padding character is only valid as the very end of
+                // the input, and the bits it discards must be zero.
+                guard isLastGroup, byte2Index & 0x03 == 0 else {
+                    throw Base64Error.invalidCharacter
+                }
+                continue
+            }
+
+            guard let byte3Index = Base64.encodingTable.firstIndex(of: bytes[i + 3]) else {
+                throw Base64Error.invalidCharacter
+            }
+            let third = (UInt8(byte2Index) << 6 | UInt8(byte3Index))
+            decoded.append(third)
         }
         return decoded
     }
