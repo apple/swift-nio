@@ -676,6 +676,163 @@ class PendingDatagramWritesManagerTests: XCTestCase {
         }
     }
 
+    func testErrorsAboutOneDatagramFailOnlyThatDatagram() throws {
+        let el = EmbeddedEventLoop()
+        let alloc = ByteBufferAllocator()
+        let addresses = try (1...3).map { try SocketAddress(ipAddress: "127.0.0.\($0)", port: 65535) }
+        let buffers = (1...3).map { alloc.buffer(repeating: 0xfe, count: $0) }
+
+        let errnos = [ENETUNREACH, ENETDOWN, EADDRNOTAVAIL, EAFNOSUPPORT, EACCES, EPERM, ECONNREFUSED, ENOBUFS]
+        #if os(Windows)
+        let moreErrnos: [CInt] = []
+        #else
+        let moreErrnos = [EHOSTDOWN]
+        #endif
+
+        for errnoCode in errnos + moreErrnos {
+            try withPendingDatagramWritesManager { pwm in
+                let ps: [EventLoopPromise<Void>] = (0..<3).map { (_: Int) in el.makePromise() }
+                for ((address, buffer), p) in zip(zip(addresses, buffers), ps) {
+                    _ = pwm.add(envelope: AddressedEnvelope(remoteAddress: address, data: buffer), promise: p)
+                }
+                pwm.markFlushCheckpoint()
+
+                // When the vector write fails, the first datagram is tried by itself, and the rest together again.
+                let result = try assertExpectedWritability(
+                    pendingWritesManager: pwm,
+                    promises: ps,
+                    expectedSingleWritabilities: [(1, addresses[0])],
+                    expectedVectorWritabilities: [
+                        [(1, addresses[0]), (2, addresses[1]), (3, addresses[2])],
+                        [(2, addresses[1]), (3, addresses[2])],
+                    ],
+                    returns: [
+                        .failure(IOError(errnoCode: errnoCode, reason: "vector")),
+                        .failure(IOError(errnoCode: errnoCode, reason: "scalar")),
+                        .success(.processed(2)),
+                    ],
+                    promiseStates: [[false, false, false], [true, false, false], [true, true, true]]
+                )
+
+                XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
+                XCTAssertEqual(0, pwm.bufferedBytes)
+                XCTAssertThrowsError(try ps[0].futureResult.wait()) { error in
+                    XCTAssertEqual(errnoCode, (error as? IOError)?.errnoCode)
+                    XCTAssertTrue("\(error)".contains("scalar"), "\(error)")
+                }
+                XCTAssertNoThrow(try ps[1].futureResult.wait())
+                XCTAssertNoThrow(try ps[2].futureResult.wait())
+            }
+        }
+    }
+
+    func testChannelIsWritableAgainAfterDatagramsFail() throws {
+        let el = EmbeddedEventLoop()
+        let alloc = ByteBufferAllocator()
+        let address = try SocketAddress(ipAddress: "127.0.0.1", port: 65535)
+        let buffer = alloc.buffer(repeating: 0xfe, count: 4)
+
+        for errnoCode in [EHOSTUNREACH, ENETUNREACH] {
+            try withPendingDatagramWritesManager { pwm in
+                pwm.waterMark = ChannelOptions.Types.WriteBufferWaterMark(low: 4, high: 8)
+                let ps: [EventLoopPromise<Void>] = (0..<3).map { (_: Int) in el.makePromise() }
+                let writable = ps.map {
+                    pwm.add(envelope: AddressedEnvelope(remoteAddress: address, data: buffer), promise: $0)
+                }
+                XCTAssertEqual([true, true, false], writable)
+                XCTAssertFalse(pwm.isWritable)
+                pwm.markFlushCheckpoint()
+
+                let result = try pwm.triggerAppropriateWriteOperations(
+                    scalarWriteOperation: { _, _, _, _ in throw IOError(errnoCode: errnoCode, reason: "") },
+                    vectorWriteOperation: { _ in throw IOError(errnoCode: errnoCode, reason: "") }
+                )
+
+                XCTAssertEqual(.writtenCompletely(.open), result.writeResult)
+                XCTAssertTrue(result.writabilityChange)
+                XCTAssertTrue(pwm.isWritable)
+                XCTAssertEqual(0, pwm.bufferedBytes)
+                for p in ps {
+                    XCTAssertThrowsError(try p.futureResult.wait()) { error in
+                        if errnoCode == EHOSTUNREACH {
+                            XCTAssertEqual(.writeHostUnreachable, error as? ChannelError)
+                        } else {
+                            XCTAssertEqual(errnoCode, (error as? IOError)?.errnoCode)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testSendingAgainWheneverADatagramFailsGivesWayToTheEventLoop() throws {
+        let el = EmbeddedEventLoop()
+        let alloc = ByteBufferAllocator()
+        let address = try SocketAddress(ipAddress: "127.0.0.1", port: 65535)
+        let buffer = alloc.buffer(repeating: 0xfe, count: 4)
+
+        try withPendingDatagramWritesManager { pwm in
+            var sends = 0
+            func send() {
+                let promise = el.makePromise(of: Void.self)
+                promise.futureResult.whenFailure { _ in
+                    if sends < 1000 { send() }
+                }
+                _ = pwm.add(envelope: AddressedEnvelope(remoteAddress: address, data: buffer), promise: promise)
+                pwm.markFlushCheckpoint()
+            }
+            send()
+
+            let result = try pwm.triggerAppropriateWriteOperations(
+                scalarWriteOperation: { _, _, _, _ in
+                    sends += 1
+                    throw IOError(errnoCode: ENOBUFS, reason: "")
+                },
+                vectorWriteOperation: { _ in throw IOError(errnoCode: ENOBUFS, reason: "") }
+            )
+
+            XCTAssertEqual(.couldNotWriteEverything, result.writeResult)
+            XCTAssertEqual(Int(pwm.writeSpinCount) + 1, sends)
+            sends = 1000
+            pwm.failAll(error: ChannelError.eof, close: true)
+        }
+    }
+
+    func testErrorsAboutTheSocketAreStillThrown() throws {
+        let el = EmbeddedEventLoop()
+        let alloc = ByteBufferAllocator()
+        let address = try SocketAddress(ipAddress: "127.0.0.1", port: 65535)
+        let buffer = alloc.buffer(repeating: 0xfe, count: 4)
+
+        for count in 1...2 {
+            try withPendingDatagramWritesManager { pwm in
+                for _ in 0..<count {
+                    _ = pwm.add(
+                        envelope: AddressedEnvelope(remoteAddress: address, data: buffer),
+                        promise: el.makePromise()
+                    )
+                }
+                pwm.markFlushCheckpoint()
+
+                var scalarWrites = 0
+                XCTAssertThrowsError(
+                    try pwm.triggerAppropriateWriteOperations(
+                        scalarWriteOperation: { _, _, _, _ in
+                            scalarWrites += 1
+                            throw IOError(errnoCode: EBADF, reason: "")
+                        },
+                        vectorWriteOperation: { _ in throw IOError(errnoCode: EBADF, reason: "") }
+                    )
+                ) { error in
+                    XCTAssertEqual(EBADF, (error as? IOError)?.errnoCode)
+                }
+                // Two go out together, and aren't tried one by one.
+                XCTAssertEqual(count == 1 ? 1 : 0, scalarWrites)
+                pwm.failAll(error: ChannelError.eof, close: true)
+            }
+        }
+    }
+
     func testPendingWritesWorksWithManyEmptyWrites() throws {
         let el = EmbeddedEventLoop()
         let alloc = ByteBufferAllocator()

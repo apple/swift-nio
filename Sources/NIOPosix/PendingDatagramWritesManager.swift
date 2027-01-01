@@ -62,10 +62,26 @@ extension Error {
     ///
     /// - Returns: `true` if the error is recoverable, `false` otherwise.
     fileprivate var isRecoverable: Bool {
-        switch self {
-        case let e as IOError where e.errnoCode == EMSGSIZE,
-            let e as IOError where e.errnoCode == EHOSTUNREACH:
+        // On Windows a socket's error is a Winsock one. It has no `errno`, and asking for it would trap.
+        guard let error = self as? IOError, case .errno(let errnoCode) = error.error else {
+            return false
+        }
+        switch errnoCode {
+        case EMSGSIZE, EHOSTUNREACH:
             return true
+        case ENETUNREACH, ENETDOWN, EADDRNOTAVAIL, EAFNOSUPPORT, EACCES, EPERM, ECONNREFUSED:
+            // These may be about the destination, the source address or the network path, and say nothing against the
+            // socket itself. Fail the one write, and leave it to the application whether the socket is still of use.
+            return true
+        case ENOBUFS:
+            // The system had no buffer for it, or the interface's queue is full. Not the same as `EAGAIN`: the socket
+            // itself may stay writable, so waiting for that could spin. The datagram is lost, as it might be anywhere on
+            // its way.
+            return true
+        #if !os(Windows)
+        case EHOSTDOWN:
+            return true
+        #endif
         default:
             return false
         }
@@ -276,9 +292,10 @@ private struct PendingDatagramWritesState {
         // When we've hit an error we treat it like fully writing the first datagram. We aren't going to try to
         // send it again.
         let promiseFiller = self.wroteFirst(error: error)
-        let result: OneWriteOperationResult = self.pendingWrites.hasMark ? .writtenPartially : .writtenCompletely
-
-        return (promiseFiller, result)
+        //
+        // Never `.writtenCompletely`, which is free: this has to count against the write spin count, or a promise whose
+        // failure sends another datagram would keep the event loop here for as long as the error lasts.
+        return (promiseFiller, .writtenPartially)
     }
 
     /// Indicates that a vector write succeeded.
@@ -595,13 +612,16 @@ final class PendingDatagramWritesManager: PendingWritesManager {
         messages: UnsafeMutableBufferPointer<MMsgHdr>?
     ) -> OneWriteOperationResult {
         let (promise, result) = self.state.didWrite(data, messages: messages)
+        self.updateWritability()
+        self.fulfillPromise(promise)
+        return result
+    }
 
+    /// To be called once datagrams have left the buffer, whether they were written or failed.
+    private func updateWritability() {
         if self.state.bytes < waterMark.low {
             channelWritabilityFlag.store(true, ordering: .relaxed)
         }
-
-        self.fulfillPromise(promise)
-        return result
     }
 
     /// Called after a scalar write operation has hit an error. Attempts to map some tolerable datagram errors to
@@ -613,18 +633,24 @@ final class PendingDatagramWritesManager: PendingWritesManager {
     /// - Returns: A `WriteResult` indicating whether the writes should continue.
     /// - Throws: Any error that cannot be ignored by a datagram write.
     private func handleError(_ error: Error) throws -> OneWriteOperationResult {
-        switch error {
-        case let e as IOError where e.errnoCode == EMSGSIZE:
-            let (promise, result) = self.state.recoverableError(ChannelError._writeMessageTooLarge)
-            self.fulfillPromise(promise)
-            return result
-        case let e as IOError where e.errnoCode == EHOSTUNREACH:
-            let (promise, result) = self.state.recoverableError(ChannelError._writeHostUnreachable)
-            self.fulfillPromise(promise)
-            return result
-        default:
+        guard error.isRecoverable, let ioError = error as? IOError else {
             throw error
         }
+
+        let writeError: Error
+        switch ioError.errnoCode {
+        case EMSGSIZE:
+            writeError = ChannelError._writeMessageTooLarge
+        case EHOSTUNREACH:
+            writeError = ChannelError._writeHostUnreachable
+        default:
+            writeError = ioError
+        }
+
+        let (promise, result) = self.state.recoverableError(writeError)
+        self.updateWritability()
+        self.fulfillPromise(promise)
+        return result
     }
 
     /// Trigger a write of a single object where an object can either be a contiguous array of bytes or a region of a file.
