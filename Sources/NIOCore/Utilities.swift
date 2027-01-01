@@ -56,7 +56,7 @@ import Darwin
 /// https://forums.swift.org/t/support-debug-only-code/11037 for a discussion.
 @inlinable
 internal func debugOnly(_ body: () -> Void) {
-    // Note: This utility is needed by NIOCore for debug-only code paths
+    // Duplicated in NIOPosix/Utilities.swift and NIOConcurrencyHelpers/lock.swift.
     assert(
         {
             body()
@@ -67,7 +67,7 @@ internal func debugOnly(_ body: () -> Void) {
 
 /// Allows to "box" another value.
 final class Box<T> {
-    // Note: This utility is needed by NIOCore for type erasure
+    // Duplicated in NIOPosix/Utilities.swift.
     let value: T
     init(_ value: T) { self.value = value }
 }
