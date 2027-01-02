@@ -404,6 +404,59 @@ final class FileSystemTests: XCTestCase {
         }
     }
 
+    func testOpenNonExistentFileForReadingAndWritingWithMaterialization() async throws {
+        let path = try await self.fs.temporaryFilePath()
+
+        await XCTAssertThrowsErrorAsync {
+            try await self.fs.withFileHandle(
+                forReadingAndWritingAt: path,
+                options: .newFile(replaceExisting: false)
+            ) { file in
+                try await file.write(contentsOf: [0, 1, 2], toAbsoluteOffset: 0)
+                throw CancellationError()
+            }
+        } onError: { error in
+            XCTAssert(error is CancellationError)
+        }
+
+        // Threw in the 'with' block; the file shouldn't exist.
+        let info = try await self.fs.info(forFileAt: path)
+        XCTAssertNil(info)
+    }
+
+    func testOpenExistingFileForReadingAndWritingWithMaterialization() async throws {
+        let path = try await self.fs.temporaryFilePath()
+
+        // Create a file and write some data to it.
+        try await self.fs.withFileHandle(
+            forReadingAndWritingAt: path,
+            options: .newFile(replaceExisting: false)
+        ) { file in
+            _ = try await file.write(contentsOf: [0, 1, 2], toAbsoluteOffset: 0)
+        }
+
+        // Replace the existing file but then throw an error. The changes shouldn't persist because
+        // of the error.
+        await XCTAssertThrowsErrorAsync {
+            try await self.fs.withFileHandle(
+                forReadingAndWritingAt: path,
+                options: .newFile(replaceExisting: true)
+            ) { file in
+                try await file.write(contentsOf: [3, 4, 5], toAbsoluteOffset: 0)
+                throw CancellationError()
+            }
+        } onError: { error in
+            XCTAssert(error is CancellationError)
+        }
+
+        let contents = try await ByteBuffer(
+            contentsOf: path,
+            maximumSizeAllowed: .bytes(1024),
+            fileSystem: self.fs
+        )
+        XCTAssertEqual(contents, ByteBuffer(bytes: [0, 1, 2]))
+    }
+
     func testOpenNonExistentFileForReadingAndWritingWithoutCreating() async throws {
         let path = try await self.fs.temporaryFilePath()
         await XCTAssertThrowsFileSystemErrorAsync {
