@@ -107,6 +107,29 @@ final class BufferedReaderTests: XCTestCase {
         }
     }
 
+    func testBufferedReaderReadUnlimited() async throws {
+        let fs = FileSystem.shared
+        let path = try await fs.temporaryFilePath()
+
+        try await fs.withFileHandle(
+            forWritingAt: path,
+            options: .newFile(replaceExisting: false)
+        ) { handle in
+            var writer = handle.bufferedWriter()
+            try await writer.write(contentsOf: Array("0123456789".utf8))
+            try await writer.flush()
+        }
+
+        try await fs.withFileHandle(forReadingAt: path) { handle in
+            var reader = handle.bufferedReader()
+            let bytes = try await reader.read(.unlimited)
+            XCTAssertEqual(String(buffer: bytes), "0123456789")
+
+            let chunk = try await handle.readChunk(fromAbsoluteOffset: 0, length: .unlimited)
+            XCTAssertEqual(String(buffer: chunk), "0123456789")
+        }
+    }
+
     func testBufferedReaderReadWhile() async throws {
         let fs = FileSystem.shared
         let path = try await fs.temporaryFilePath()

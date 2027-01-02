@@ -113,7 +113,9 @@ public struct BufferedReader<Handle: ReadableFileHandleProtocol> {
             // and is already stored in buffer. Note that if we get to the end of the file this
             // number could be larger than the available number of bytes.
             let bytesFromChunk = byteCount &- buffer.readableBytes
-            let bytesToRead = bytesFromChunk + self.capacity
+            // `count` may be `ByteCount.unlimited`, so don't let the read-ahead overflow.
+            let (sum, overflow) = bytesFromChunk.addingReportingOverflow(self.capacity)
+            let bytesToRead = overflow ? .max : sum
 
             // Read a chunk from the file and store it.
             let chunk = try await self.readFromFile(bytesToRead)

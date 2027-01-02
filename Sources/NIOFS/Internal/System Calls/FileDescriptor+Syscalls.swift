@@ -271,7 +271,11 @@ extension FileDescriptor {
         // factor here. However we should investigate whether it's possible to have a pool of
         // buffers which we can reuse. This would need to be at least as large as the high watermark
         // of the chunked file for it to be useful.
-        Result {
+        // A single read can't return more than `Int32.max` bytes, and a larger request
+        // (such as `ByteCount.unlimited`) doesn't fit in a `ByteBuffer`.
+        let length = min(length, Int64(Int32.max))
+
+        return Result {
             var buffer = ByteBuffer()
             try buffer.writeWithUnsafeMutableBytes(minimumWritableBytes: Int(length)) { buffer in
                 let bufferPointer: UnsafeMutableRawBufferPointer
