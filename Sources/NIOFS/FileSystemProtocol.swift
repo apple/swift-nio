@@ -398,8 +398,13 @@ extension FileSystemProtocol {
         let handle = try await self.openFile(forReadingAndWritingAt: path, options: options)
         return try await withUncancellableTearDown {
             try await execute(handle)
-        } tearDown: { _ in
-            try await handle.close()
+        } tearDown: { result in
+            switch result {
+            case .success:
+                try await handle.close()
+            case .failure:
+                try await handle.close(makeChangesVisible: false)
+            }
         }
     }
 
